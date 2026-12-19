@@ -1,0 +1,217 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>狼羊滿天下｜Sheep Tag 網頁重製版</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700;900&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="./style.css" />
+</head>
+<body>
+  <!-- 主遊戲畫布 -->
+  <canvas id="gameCanvas"></canvas>
+
+  <!-- 頂部狀態與計分列 -->
+  <header id="topBar" class="hidden">
+    <div class="top-group">
+      <div class="stat-pill sheep-pill" title="場上存活小羊 / 監獄靈魂數">
+        <span class="icon">🐑</span>
+        <span>存活 <strong id="aliveSheepCount">0</strong></span>
+        <span class="divider">|</span>
+        <span class="spirit-text">👻 監獄 <strong id="spiritSheepCount">0</strong></span>
+      </div>
+      <div class="stat-pill wolf-pill" title="場上野狼數量">
+        <span class="icon">🐺</span>
+        <span>野狼 <strong id="wolfCount">0</strong></span>
+      </div>
+    </div>
+
+    <div class="timer-box">
+      <div class="timer-label">剩餘存活時間</div>
+      <div id="matchTimer" class="timer-value">05:00</div>
+    </div>
+
+    <div class="top-group right-controls">
+      <div class="stat-pill gold-pill" title="目前持有金幣">
+        <span>💰</span>
+        <strong id="goldDisplay">0</strong>
+      </div>
+      <button id="btnCamLock" class="icon-btn active" title="切換鏡頭鎖定 [Y] / 空白鍵置中 [Space]">🎯</button>
+      <button id="btnMute" class="icon-btn" title="開關音效 [M]">🔊</button>
+      <button id="btnPause" class="icon-btn" title="暫停與說明 [Esc]">⏸️</button>
+    </div>
+  </header>
+
+  <!-- 右上即時戰報通知 -->
+  <div id="notificationFeed"></div>
+
+  <!-- 底部經典 RTS 操作面板 -->
+  <footer id="hudBottom" class="hidden">
+    <!-- 左下：即時互動小地圖 -->
+    <div class="hud-panel minimap-panel">
+      <canvas id="minimapCanvas" width="180" height="180"></canvas>
+      <div class="minimap-hint">點擊或拖曳小地圖移鏡</div>
+    </div>
+
+    <!-- 中間：單位資訊與狀態 -->
+    <div class="hud-panel unit-panel">
+      <div class="unit-header">
+        <div id="unitPortrait" class="portrait">🐑</div>
+        <div class="unit-meta">
+          <div id="unitName" class="unit-name">你（小羊）</div>
+          <div id="unitRoleBadge" class="role-badge sheep">1×1 格・可鑽樹林縫隙</div>
+          <div id="unitStatusText" class="status-text">狀態：存活逃亡中</div>
+        </div>
+      </div>
+
+      <div class="unit-stats-grid">
+        <div class="u-stat">
+          <span>移動速度</span>
+          <strong id="statSpeed">158</strong>
+        </div>
+        <div class="u-stat">
+          <span id="statMetric1Label">已蓋農場</span>
+          <strong id="statMetric1Val">0</strong>
+        </div>
+        <div class="u-stat">
+          <span id="statMetric2Label">救援次數</span>
+          <strong id="statMetric2Val">0</strong>
+        </div>
+      </div>
+
+      <div id="buffRow" class="buff-row"></div>
+    </div>
+
+    <!-- 右下：3×2 技能與建造指令格 -->
+    <div class="hud-panel command-panel">
+      <div id="commandGrid" class="command-grid"></div>
+      <div id="commandTooltip" class="command-tooltip">
+        右鍵移動（也支援方向鍵）、左鍵放置建築、空白鍵置中鏡頭。
+      </div>
+    </div>
+  </footer>
+
+  <!-- 開始選單覆蓋層 -->
+  <section id="menuOverlay" class="overlay">
+    <div class="menu-card">
+      <div class="title-crest">
+        <div class="subtitle-tag">WARCRAFT III CLASSIC TRIBUTE</div>
+        <h1>狼羊滿天下</h1>
+        <p class="subtitle">Sheep Tag・網頁細緻重製版</p>
+      </div>
+
+      <div class="faction-selector">
+        <button class="faction-card active" data-faction="sheep">
+          <div class="f-emoji">🐑</div>
+          <div class="f-title">扮演小羊（逃亡築城）</div>
+          <div class="f-desc">
+            體積 <strong>1×1 格</strong>可鑽樹林縫隙！<br />
+            用 <code>Q/W/E/R</code> 蓋農場卡位、蓋冰霜塔緩速，衝進中央監獄救活隊友並撐過倒數！
+          </div>
+        </button>
+
+        <button class="faction-card" data-faction="wolf">
+          <div class="f-emoji">🐺</div>
+          <div class="f-title">扮演野狼（圍獵拆房）</div>
+          <div class="f-desc">
+            體積 <strong>2×2 格</strong>的高速獵手！<br />
+            拆毀農場賺金幣，按 <code>B</code> 買裝備與顯影寶石，搭配疾風步與分身抓光所有小羊！
+          </div>
+        </button>
+      </div>
+
+      <div class="settings-grid">
+        <label class="setting-item">
+          <span>對局時間</span>
+          <select id="optDuration">
+            <option value="180">3 分鐘（極速試玩）</option>
+            <option value="300" selected>5 分鐘（標準試玩）</option>
+            <option value="600">10 分鐘（進階拉鋸）</option>
+            <option value="1500">25 分鐘（魔獸經典原版）</option>
+          </select>
+        </label>
+
+        <label class="setting-item">
+          <span>陣營人數</span>
+          <select id="optCounts">
+            <option value="6-2">6 羊 vs 2 狼（精簡）</option>
+            <option value="8-3" selected>8 羊 vs 3 狼（經典）</option>
+            <option value="10-4">10 羊 vs 4 狼（大亂鬥）</option>
+          </select>
+        </label>
+
+        <label class="setting-item">
+          <span>AI 難度</span>
+          <select id="optDifficulty">
+            <option value="easy">新手輕鬆</option>
+            <option value="normal" selected>老手標準</option>
+            <option value="hard">高手對決</option>
+          </select>
+        </label>
+
+        <label class="setting-item checkbox-item">
+          <input type="checkbox" id="optFog" checked />
+          <span>啟用戰爭迷霧（更有躲貓貓緊張感）</span>
+        </label>
+      </div>
+
+      <button id="btnStartGame" class="primary-btn">⚔️ 立即開戰</button>
+
+      <div class="controls-legend">
+        <span><strong>右鍵 / 方向鍵</strong> 移動與攻擊</span>
+        <span><strong>Q W E R</strong> 建造 / 技能</span>
+        <span><strong>F</strong> 瞬步閃現</span>
+        <span><strong>D</strong> 秒拆己方農場</span>
+        <span><strong>B</strong> 野狼商店</span>
+        <span><strong>Space</strong> 置中鏡頭</span>
+      </div>
+    </div>
+  </section>
+
+  <!-- 野狼專屬商店彈窗 -->
+  <section id="shopOverlay" class="overlay hidden">
+    <div class="modal-card shop-card">
+      <div class="modal-header">
+        <h2>🐺 野狼獵手商店</h2>
+        <div class="shop-gold">💰 持有金幣：<strong id="shopGoldVal">0</strong></div>
+        <button id="btnCloseShop" class="close-btn">✕</button>
+      </div>
+      <div id="shopItemsList" class="shop-list"></div>
+      <p class="shop-tip">提示：拆毀小羊蓋的農場與抓捕小羊皆可快速賺取金幣！按 <code>B</code> 或 <code>Esc</code> 關閉商店。</p>
+    </div>
+  </section>
+
+  <!-- 暫停與操作說明彈窗 -->
+  <section id="pauseOverlay" class="overlay hidden">
+    <div class="modal-card pause-card">
+      <h2>遊戲已暫停</h2>
+      <div class="guide-box">
+        <p><strong>🐑 小羊技巧：</strong>利用地圖中「1 格寬」的樹林縫隙與獨木橋甩開野狼；被追時按 <code>Q</code> 往身後貼身蓋農場卡位，卡死自己可按 <code>D</code> 秒拆。隊友被關在中央監獄時，趁狼不在衝進去碰觸靈魂即可救活！</p>
+        <p><strong>🐺 野狼技巧：</strong>右鍵點擊小羊或擋路的農場直接追擊拆房；拆房賺錢後按 <code>B</code> 購買疾行之靴、拆房巨爪、顯影寶石與閃現匕首，並善用疾風步（<code>Q</code>）與鏡像分身（<code>W</code>）圍堵！</p>
+      </div>
+      <div class="modal-actions">
+        <button id="btnResume" class="primary-btn">繼續遊戲</button>
+        <button id="btnRestartFromPause" class="secondary-btn">重新開局</button>
+        <button id="btnBackMenuFromPause" class="secondary-btn">返回主選單</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- 勝負結算彈窗 -->
+  <section id="gameOverOverlay" class="overlay hidden">
+    <div class="modal-card gameover-card">
+      <div id="goBanner" class="go-banner">🏆 勝利！</div>
+      <p id="goSubtitle" class="go-subtitle"></p>
+      <div id="goStats" class="go-stats"></div>
+      <div class="modal-actions">
+        <button id="btnPlayAgain" class="primary-btn">再玩一場</button>
+        <button id="btnBackToMenu" class="secondary-btn">返回設定選單</button>
+      </div>
+    </div>
+  </section>
+
+  <script type="module" src="./src/main.js"></script>
+</body>
+</html>
