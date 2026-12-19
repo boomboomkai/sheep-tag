@@ -842,17 +842,17 @@ code {
   cursor: pointer;
 }
 
-/* ================== 手機與平板響應式適配 ================== */
+/* ================== 手機與平板響應式適配（含直屏與橫屏） ================== */
 @media (max-width: 900px) {
   .unit-panel { display: none; }
   .faction-selector { grid-template-columns: 1fr; }
   .settings-grid { grid-template-columns: 1fr; }
   .menu-card, .modal-card {
-    padding: 16px 16px;
+    padding: 14px 16px;
     border-radius: 14px;
   }
   .title-crest h1 {
-    font-size: 28px;
+    font-size: 26px;
   }
   .controls-legend {
     font-size: 11px;
@@ -860,158 +860,162 @@ code {
   }
 }
 
-@media (max-width: 768px), (pointer: coarse) and (max-width: 1024px) {
-  #topBar {
-    top: max(6px, env(safe-area-inset-top));
-    left: max(8px, env(safe-area-inset-left));
-    right: max(8px, env(safe-area-inset-right));
-    gap: 4px;
-  }
-
-  .top-group {
-    gap: 4px;
-  }
-
-  .stat-pill {
-    padding: 4px 8px;
-    font-size: 11.5px;
-    border-radius: 8px;
-    gap: 4px;
-  }
-
-  .wolf-pill {
-    display: none;
-  }
-
-  .timer-box {
-    padding: 2px 10px;
-    border-radius: 9px;
-  }
-
-  .timer-label {
-    font-size: 9px;
-  }
-
-  .timer-value {
-    font-size: 16px;
-  }
-
-  .icon-btn {
-    width: 30px;
-    height: 30px;
-    font-size: 13px;
-    border-radius: 7px;
-  }
-
-  #notificationFeed {
-    top: 52px;
-    right: 8px;
-    width: 215px;
-  }
-
-  .notif-item {
-    font-size: 11px;
-    padding: 5px 7px;
-  }
-
-  /* 手機版將小地圖移至左上角（緊湊版），左下角完全留給虛擬搖桿 */
-  .minimap-panel {
-    position: fixed;
-    top: max(50px, calc(env(safe-area-inset-top) + 44px));
-    left: max(8px, env(safe-area-inset-left));
-    padding: 4px;
-    border-width: 1.5px;
-    border-radius: 9px;
-    z-index: 22;
-  }
-
-  #minimapCanvas {
-    width: 96px;
-    height: 96px;
-  }
-
-  .minimap-hint {
-    display: none;
-  }
-
-  /* 底部指令格緊貼右下角，右手拇指輕鬆操作 */
-  #hudBottom {
-    bottom: max(12px, env(safe-area-inset-bottom));
-    right: max(10px, env(safe-area-inset-right));
-    left: auto;
-    justify-content: flex-end;
-  }
-
-  .command-panel {
-    width: auto;
-    padding: 6px;
-    border-width: 1.5px;
-    border-radius: 11px;
-  }
-
-  .command-grid {
-    grid-template-columns: repeat(3, 58px);
-    gap: 5px;
-  }
-
-  .cmd-btn {
-    padding: 5px 2px;
-    min-height: 52px;
-    border-radius: 8px;
-  }
-
-  .cmd-key {
-    display: none;
-  }
-
-  .cmd-icon {
-    font-size: 18px;
-    margin-top: 2px;
-  }
-
-  .cmd-label {
-    font-size: 10px;
-  }
-
-  .command-tooltip {
-    display: none;
-  }
-
-  /* 虛擬搖桿於手機橫屏/豎屏微調大小 */
-  .joystick-zone {
-    width: 126px;
-    height: 126px;
-    left: max(12px, env(safe-area-inset-left));
-    bottom: max(12px, env(safe-area-inset-bottom));
-  }
-
-  .joystick-base {
-    width: 114px;
-    height: 114px;
-  }
-
-  .joystick-knob {
-    width: 46px;
-    height: 46px;
-  }
+/* 只要是手機/平板觸控、寬度 <= 960px 或橫屏高度 <= 540px，皆套用極簡緊湊行動版介面 */
+body.mobile-mode .unit-panel,
+body.mobile-mode .minimap-hint,
+body.mobile-mode .command-tooltip,
+body.mobile-mode .cmd-key,
+body.mobile-mode .wolf-pill {
+  display: none !important;
 }
 
-/* 手機橫屏特別微調（高度較矮時縮減上方空間） */
-@media (max-height: 480px) and (pointer: coarse) {
-  #minimapCanvas {
-    width: 76px;
-    height: 76px;
-  }
-  .joystick-zone {
-    width: 108px;
-    height: 108px;
-  }
-  .joystick-base {
-    width: 98px;
-    height: 98px;
-  }
-  .joystick-knob {
-    width: 40px;
-    height: 40px;
-  }
+body.mobile-mode #topBar {
+  top: max(4px, env(safe-area-inset-top));
+  left: max(6px, env(safe-area-inset-left));
+  right: max(6px, env(safe-area-inset-right));
+  gap: 4px;
+}
+
+body.mobile-mode .top-group {
+  gap: 4px;
+}
+
+body.mobile-mode .stat-pill {
+  padding: 3px 7px;
+  font-size: 11px;
+  border-radius: 7px;
+  gap: 3px;
+  border-width: 1px;
+}
+
+body.mobile-mode .gold-pill strong {
+  font-size: 12px;
+}
+
+body.mobile-mode .timer-box {
+  padding: 2px 9px;
+  border-radius: 8px;
+  border-width: 1.5px;
+}
+
+body.mobile-mode .timer-label {
+  font-size: 8.5px;
+  letter-spacing: 0.3px;
+}
+
+body.mobile-mode .timer-value {
+  font-size: 14px;
+  letter-spacing: 0.8px;
+}
+
+body.mobile-mode .icon-btn {
+  width: 27px;
+  height: 27px;
+  font-size: 12px;
+  border-radius: 6px;
+  border-width: 1px;
+}
+
+body.mobile-mode #notificationFeed {
+  top: 40px;
+  right: 8px;
+  width: 195px;
+  gap: 4px;
+}
+
+body.mobile-mode .notif-item {
+  font-size: 10px;
+  padding: 4px 6px;
+}
+
+/* 手機版小地圖：極精巧 72×72 固定左上角，不遮擋主畫面 */
+body.mobile-mode .minimap-panel {
+  position: fixed;
+  top: max(40px, calc(env(safe-area-inset-top) + 36px));
+  left: max(8px, env(safe-area-inset-left));
+  padding: 3px;
+  border-width: 1px;
+  border-radius: 7px;
+  background: rgba(12, 17, 24, 0.78);
+  z-index: 22;
+}
+
+body.mobile-mode #minimapCanvas {
+  width: 72px;
+  height: 72px;
+  border-radius: 4px;
+}
+
+/* 手機版右下角 3×2 精巧半透明拇指按鈕 */
+body.mobile-mode #hudBottom {
+  bottom: max(8px, env(safe-area-inset-bottom));
+  right: max(8px, env(safe-area-inset-right));
+  left: auto;
+  justify-content: flex-end;
+}
+
+body.mobile-mode .command-panel {
+  width: auto;
+  padding: 4px;
+  border-width: 1px;
+  border-radius: 9px;
+  background: rgba(12, 17, 24, 0.78);
+}
+
+body.mobile-mode .command-grid {
+  grid-template-columns: repeat(3, 48px);
+  gap: 4px;
+}
+
+body.mobile-mode .cmd-btn {
+  padding: 3px 2px;
+  min-height: 42px;
+  border-radius: 6px;
+  border-width: 1px;
+  gap: 1px;
+}
+
+body.mobile-mode .cmd-cost {
+  font-size: 8.5px;
+  top: 1px;
+  right: 3px;
+}
+
+body.mobile-mode .cmd-icon {
+  font-size: 15px;
+  margin-top: 1px;
+}
+
+body.mobile-mode .cmd-label {
+  font-size: 9px;
+}
+
+body.mobile-mode .cmd-cd-mask {
+  font-size: 12px;
+}
+
+/* 手機版左下角精巧半透明虛擬搖桿 */
+body.mobile-mode .joystick-zone {
+  width: 98px;
+  height: 98px;
+  left: max(10px, env(safe-area-inset-left));
+  bottom: max(10px, env(safe-area-inset-bottom));
+}
+
+body.mobile-mode .joystick-base {
+  width: 90px;
+  height: 90px;
+  background: radial-gradient(circle, rgba(255, 255, 255, 0.04) 0%, rgba(15, 20, 28, 0.48) 75%);
+  border-width: 1.5px;
+}
+
+body.mobile-mode .joystick-knob {
+  width: 38px;
+  height: 38px;
+}
+
+body.mobile-mode .mobile-build-banner {
+  top: 42px;
+  font-size: 11px;
+  padding: 3px 10px;
 }

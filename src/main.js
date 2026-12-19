@@ -71,16 +71,24 @@ let mouseWorld = { x: 0, y: 0 };
 let isDraggingMinimap = false;
 let joystickPointerId = null;
 
-// 偵測是否為觸控裝置或手機寬度，預設自動啟用虛擬搖桿
-const isTouchDevice = () =>
-  'ontouchstart' in window || navigator.maxTouchPoints > 0 || window.innerWidth <= 768;
-let joystickVisible = isTouchDevice();
+// 偵測是否為觸控裝置、手機直屏或手機橫屏，自動切換緊湊行動版與虛擬搖桿
+const isMobileViewport = () =>
+  'ontouchstart' in window ||
+  navigator.maxTouchPoints > 0 ||
+  window.innerWidth <= 960 ||
+  window.innerHeight <= 540;
+
+let joystickVisible = isMobileViewport();
 
 function computeResponsiveZoom() {
   const minDim = Math.min(window.innerWidth, window.innerHeight);
-  if (minDim <= 480) return 0.76;
-  if (minDim <= 768) return 0.86;
+  if (minDim <= 480) return 0.64; // 手機直屏與橫屏：拉遠視野，讓周圍森林與單位比例剛剛好
+  if (minDim <= 768) return 0.78;
   return 1.0;
+}
+
+function syncMobileModeClass() {
+  document.body.classList.toggle('mobile-mode', isMobileViewport());
 }
 
 function syncJoystickVisibility() {
@@ -93,6 +101,7 @@ function syncJoystickVisibility() {
 function resizeCanvas() {
   canvas.width = window.innerWidth;
   canvas.height = window.innerHeight;
+  syncMobileModeClass();
   if (game) {
     game.camera.zoom = computeResponsiveZoom();
   }
