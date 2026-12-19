@@ -7,10 +7,10 @@ import {
   WOLF_SHOP_ITEMS,
   WORLD_HEIGHT,
   WORLD_WIDTH,
-} from './constants.js';
-import { Game } from './game.js';
-import { Renderer } from './renderer.js';
-import { sound } from './audio.js';
+} from './constants.js?v=4';
+import { Game } from './game.js?v=4';
+import { Renderer } from './renderer.js?v=4';
+import { sound } from './audio.js?v=4';
 
 // ================== DOM 元素參照 ==================
 const canvas = document.getElementById('gameCanvas');
@@ -69,7 +69,8 @@ let gameOverShown = false;
 let mouseScreen = { x: 0, y: 0 };
 let mouseWorld = { x: 0, y: 0 };
 let isDraggingMinimap = false;
-let joystickPointerId = null;
+let joystickTouchId = null;
+let joystickMouseDown = false;
 
 // 偵測是否為觸控裝置、手機直屏或手機橫屏，自動切換緊湊行動版與虛擬搖桿
 const isMobileViewport = () =>
@@ -512,9 +513,6 @@ canvas.addEventListener('contextmenu', (e) => {
 
 canvas.addEventListener('pointerdown', (e) => {
   if (!game || game.paused || game.gameOver) return;
-  // 若正在操作虛擬搖桿且是同一根手指，略過畫布點擊
-  if (joystickPointerId !== null && e.pointerId === joystickPointerId) return;
-
   updateMouseWorld(e.clientX, e.clientY);
 
   // 滑鼠右鍵：若在建造模式先取消，否則移動/攻擊
@@ -549,9 +547,10 @@ canvas.addEventListener('pointerdown', (e) => {
   }
 });
 
-// 虛擬類比搖桿多點觸控邏輯（支援邊搖桿移動邊點技能／蓋房）
+// 虛擬類比搖桿多點觸控邏輯（原生 Touch Events + Mouse Events，完美相容 iOS Safari / 內嵌瀏覽器）
 function resetJoystick() {
-  joystickPointerId = null;
+  joystickTouchId = null;
+  joystickMouseDown = false;
   joystickZoneEl.classList.remove('active');
   joystickKnobEl.style.transform = 'translate(0px, 0px)';
   if (game) {
@@ -563,6 +562,7 @@ function resetJoystick() {
 
 function updateJoystickFromPoint(clientX, clientY) {
   const rect = joystickBaseEl.getBoundingClientRect();
+  if (!rect.width) return;
   const cx = rect.left + rect.width / 2;
   const cy = rect.top + rect.height / 2;
   const maxR = rect.width * 0.42;
@@ -584,29 +584,75 @@ function updateJoystickFromPoint(clientX, clientY) {
   }
 }
 
-joystickZoneEl.addEventListener('pointerdown', (e) => {
+// 觸控裝置使用原生 Touch Events（避免 iOS setPointerCapture 失靈）
+joystickZoneEl.addEventListener(
+  'touchstart',
+  (e) => {
+    if (!game || game.paused || game.gameOver) return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (joystickTouchId !== null) return;
+    const t = e.changedTouches[0];
+    if (!t) return;
+    joystickTouchId = t.identifier;
+    joystickZoneEl.classList.add('active');
+    updateJoystickFromPoint(t.clientX, t.clientY);
+  },
+  { passive: false }
+);
+
+window.addEventListener(
+  'touchmove',
+  (e) => {
+    if (joystickTouchId === null) return;
+    for (const t of e.changedTouches) {
+      if (t.identifier === joystickTouchId) {
+        e.preventDefault();
+        updateJoystickFromPoint(t.clientX, t.clientY);
+        return;
+      }
+    }
+  },
+  { passive: false }
+);
+
+window.addEventListener('touchend', (e) => {
+  if (joystickTouchId === null) return;
+  for (const t of e.changedTouches) {
+    if (t.identifier === joystickTouchId) {
+      resetJoystick();
+      return;
+    }
+  }
+});
+
+window.addEventListener('touchcancel', (e) => {
+  if (joystickTouchId === null) return;
+  for (const t of e.changedTouches) {
+    if (t.identifier === joystickTouchId) {
+      resetJoystick();
+      return;
+    }
+  }
+});
+
+// 滑鼠拖曳搖桿支援（電腦版手動開啟搖桿也能操作）
+joystickZoneEl.addEventListener('mousedown', (e) => {
   if (!game || game.paused || game.gameOver) return;
   e.preventDefault();
   e.stopPropagation();
-  joystickPointerId = e.pointerId;
-  joystickZoneEl.setPointerCapture(e.pointerId);
+  joystickMouseDown = true;
   joystickZoneEl.classList.add('active');
   updateJoystickFromPoint(e.clientX, e.clientY);
 });
 
-joystickZoneEl.addEventListener('pointermove', (e) => {
-  if (joystickPointerId !== e.pointerId) return;
-  e.preventDefault();
+window.addEventListener('mousemove', (e) => {
+  if (!joystickMouseDown) return;
   updateJoystickFromPoint(e.clientX, e.clientY);
 });
 
-joystickZoneEl.addEventListener('pointerup', (e) => {
-  if (joystickPointerId !== e.pointerId) return;
-  resetJoystick();
-});
-
-joystickZoneEl.addEventListener('pointercancel', (e) => {
-  if (joystickPointerId !== e.pointerId) return;
+window.addEventListener('mouseup', () => {
+  if (!joystickMouseDown) return;
   resetJoystick();
 });
 
