@@ -2,7 +2,7 @@
 <html lang="zh-Hant">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <title>狼羊滿天下｜Sheep Tag 網頁重製版</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -38,6 +38,7 @@
         <span>💰</span>
         <strong id="goldDisplay">0</strong>
       </div>
+      <button id="btnJoystickToggle" class="icon-btn" title="切換虛擬搖桿顯示">🕹️</button>
       <button id="btnCamLock" class="icon-btn active" title="切換鏡頭鎖定 [Y] / 空白鍵置中 [Space]">🎯</button>
       <button id="btnMute" class="icon-btn" title="開關音效 [M]">🔊</button>
       <button id="btnPause" class="icon-btn" title="暫停與說明 [Esc]">⏸️</button>
@@ -46,6 +47,19 @@
 
   <!-- 右上即時戰報通知 -->
   <div id="notificationFeed"></div>
+
+  <!-- 手機版建造提示條 -->
+  <div id="mobileBuildBanner" class="mobile-build-banner hidden">
+    <span id="mobileBuildText">點選地圖放置建築</span>
+    <button id="btnCancelBuild" class="cancel-build-btn">取消</button>
+  </div>
+
+  <!-- 虛擬類比搖桿（觸控裝置自動顯示，也可由頂部按鈕切換） -->
+  <div id="joystickZone" class="joystick-zone hidden">
+    <div id="joystickBase" class="joystick-base">
+      <div id="joystickKnob" class="joystick-knob"></div>
+    </div>
+  </div>
 
   <!-- 底部經典 RTS 操作面板 -->
   <footer id="hudBottom" class="hidden">

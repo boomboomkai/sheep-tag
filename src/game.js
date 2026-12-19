@@ -48,15 +48,17 @@ export class Game {
     // 戰爭迷霧網格（0=未探索, 1=已探索迷霧, 2=即時可見）
     this.fogGrid = new Uint8Array(MAP_COLS * MAP_ROWS);
 
-    // 攝影機
+    // 攝影機（支援手機自動縮放視野）
     this.camera = {
       x: 0,
       y: 0,
       locked: true,
+      zoom: 1,
     };
 
-    // 鍵盤輸入狀態（支援 WASD / 方向鍵移動與鏡頭平移）
+    // 鍵盤與虛擬搖桿輸入狀態
     this.keys = new Set();
+    this.joystick = { active: false, dx: 0, dy: 0 };
 
     // 畫面震動效果
     this.shakeTime = 0;
@@ -737,28 +739,58 @@ export class Game {
 
     let dx = 0;
     let dy = 0;
-    if (this.keys.has('ArrowUp')) dy -= 1;
-    if (this.keys.has('ArrowDown')) dy += 1;
-    if (this.keys.has('ArrowLeft')) dx -= 1;
-    if (this.keys.has('ArrowRight')) dx += 1;
+    let mag = 1;
 
-    if (dx !== 0 || dy !== 0) {
+    if (this.joystick.active && (Math.abs(this.joystick.dx) > 0.05 || Math.abs(this.joystick.dy) > 0.05)) {
+      dx = this.joystick.dx;
+      dy = this.joystick.dy;
       const len = Math.hypot(dx, dy);
+      mag = Math.min(1, len);
       dx /= len;
       dy /= len;
+    } else {
+      if (this.keys.has('ArrowUp')) dy -= 1;
+      if (this.keys.has('ArrowDown')) dy += 1;
+      if (this.keys.has('ArrowLeft')) dx -= 1;
+      if (this.keys.has('ArrowRight')) dx += 1;
+      if (dx !== 0 || dy !== 0) {
+        const len = Math.hypot(dx, dy);
+        dx /= len;
+        dy /= len;
+      }
+    }
+
+    if (dx !== 0 || dy !== 0) {
       p.path = [];
-      p.attackTargetId = null;
-      const spd = p.effectiveSpeed;
+      const spd = p.effectiveSpeed * mag;
+      const step = spd * dt;
       const next = this.map.resolveCircleCollision(
-        p.x + dx * spd * dt,
-        p.y + dy * spd * dt,
+        p.x + dx * step,
+        p.y + dy * step,
         p.radius,
         false
       );
+
+      // 若野狼使用搖桿或方向鍵推擠農場或樹木，自動鎖定目標開咬／砍樹！
+      const moved = Math.hypot(next.x - p.x, next.y - p.y);
+      if (p.faction === FACTION.WOLF && moved < step * 0.45) {
+        const nearB = this.findNearestBuilding(p.x + dx * 24, p.y + dy * 24, 68);
+        if (nearB) {
+          p.attackTargetId = nearB.id;
+        } else {
+          const blockingTree = this.findBlockingTree(p.x, p.y, Math.atan2(dy, dx));
+          if (blockingTree) {
+            p.chopTarget = blockingTree;
+          }
+        }
+      } else {
+        p.attackTargetId = null;
+      }
+
       p.x = next.x;
       p.y = next.y;
       p.facing = Math.atan2(dy, dx);
-      p.animTime += dt * 11;
+      p.animTime += dt * 11 * Math.max(0.4, mag);
     }
   }
 
@@ -1314,13 +1346,16 @@ export class Game {
       this.camera.y += (this.player.y - this.camera.y) * Math.min(1, dt * 10);
     }
 
-    // 限制鏡頭不超出地圖邊界
-    const halfW = canvasWidth / 2;
-    const halfH = canvasHeight / 2;
+    // 限制鏡頭不超出地圖邊界（納入縮放係數）
+    const zoom = this.camera.zoom || 1;
+    const viewW = canvasWidth / zoom;
+    const viewH = canvasHeight / zoom;
+    const halfW = viewW / 2;
+    const halfH = viewH / 2;
     this.camera.x = Math.max(halfW, Math.min(WORLD_WIDTH - halfW, this.camera.x));
     this.camera.y = Math.max(halfH, Math.min(WORLD_HEIGHT - halfH, this.camera.y));
-    if (WORLD_WIDTH <= canvasWidth) this.camera.x = WORLD_WIDTH / 2;
-    if (WORLD_HEIGHT <= canvasHeight) this.camera.y = WORLD_HEIGHT / 2;
+    if (WORLD_WIDTH <= viewW) this.camera.x = WORLD_WIDTH / 2;
+    if (WORLD_HEIGHT <= viewH) this.camera.y = WORLD_HEIGHT / 2;
   }
 
   checkWinCondition() {

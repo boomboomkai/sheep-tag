@@ -43,9 +43,17 @@ const buffRowEl = document.getElementById('buffRow');
 const commandGridEl = document.getElementById('commandGrid');
 const commandTooltipEl = document.getElementById('commandTooltip');
 
+const btnJoystickToggle = document.getElementById('btnJoystickToggle');
 const btnCamLock = document.getElementById('btnCamLock');
 const btnMute = document.getElementById('btnMute');
 const btnPause = document.getElementById('btnPause');
+
+const joystickZoneEl = document.getElementById('joystickZone');
+const joystickBaseEl = document.getElementById('joystickBase');
+const joystickKnobEl = document.getElementById('joystickKnob');
+const mobileBuildBannerEl = document.getElementById('mobileBuildBanner');
+const mobileBuildTextEl = document.getElementById('mobileBuildText');
+const btnCancelBuild = document.getElementById('btnCancelBuild');
 
 const shopGoldValEl = document.getElementById('shopGoldVal');
 const shopItemsListEl = document.getElementById('shopItemsList');
@@ -61,11 +69,33 @@ let gameOverShown = false;
 let mouseScreen = { x: 0, y: 0 };
 let mouseWorld = { x: 0, y: 0 };
 let isDraggingMinimap = false;
+let joystickPointerId = null;
+
+// 偵測是否為觸控裝置或手機寬度，預設自動啟用虛擬搖桿
+const isTouchDevice = () =>
+  'ontouchstart' in window || navigator.maxTouchPoints > 0 || window.innerWidth <= 768;
+let joystickVisible = isTouchDevice();
+
+function computeResponsiveZoom() {
+  const minDim = Math.min(window.innerWidth, window.innerHeight);
+  if (minDim <= 480) return 0.76;
+  if (minDim <= 768) return 0.86;
+  return 1.0;
+}
+
+function syncJoystickVisibility() {
+  const show = Boolean(game) && joystickVisible;
+  joystickZoneEl.classList.toggle('hidden', !show);
+  btnJoystickToggle.classList.toggle('active', joystickVisible);
+}
 
 // ================== 畫面縮放 ==================
 function resizeCanvas() {
   canvas.width = window.innerWidth;
   canvas.height = window.innerHeight;
+  if (game) {
+    game.camera.zoom = computeResponsiveZoom();
+  }
 }
 window.addEventListener('resize', resizeCanvas);
 resizeCanvas();
@@ -100,6 +130,7 @@ function readConfigFromMenu() {
 
 function startNewMatch(config) {
   game = new Game(config);
+  game.camera.zoom = computeResponsiveZoom();
   renderer.buildTerrainCache(game.map);
   gameOverShown = false;
 
@@ -112,6 +143,8 @@ function startNewMatch(config) {
 
   buildCommandCard();
   syncCamLockUI();
+  syncJoystickVisibility();
+  syncMobileBuildBanner();
   updateHUD();
 }
 
@@ -145,8 +178,11 @@ document.getElementById('btnCloseShop').addEventListener('click', () => {
 
 function returnToMenu() {
   game = null;
+  resetJoystick();
   topBar.classList.add('hidden');
   hudBottom.classList.add('hidden');
+  joystickZoneEl.classList.add('hidden');
+  mobileBuildBannerEl.classList.add('hidden');
   shopOverlay.classList.add('hidden');
   pauseOverlay.classList.add('hidden');
   gameOverOverlay.classList.add('hidden');
@@ -158,6 +194,19 @@ function syncCamLockUI() {
   if (!game) return;
   btnCamLock.classList.toggle('active', game.camera.locked);
 }
+
+btnJoystickToggle.addEventListener('click', () => {
+  joystickVisible = !joystickVisible;
+  if (!joystickVisible) resetJoystick();
+  syncJoystickVisibility();
+});
+
+btnCancelBuild.addEventListener('click', () => {
+  if (!game) return;
+  game.buildMode = null;
+  syncMobileBuildBanner();
+  updateCommandCardState();
+});
 
 btnCamLock.addEventListener('click', () => {
   if (!game) return;
@@ -302,7 +351,15 @@ function getCommandsForPlayer() {
         cost: 0,
         cdKey: 'wolfBlink',
         desc: '需先於商店購買「閃現匕首」，朝游標方向瞬移躍過農場牆壁（冷卻 13 秒）。',
-        action: () => game.castWolfBlink(game.player, mouseWorld.x, mouseWorld.y),
+        action: () => {
+          const p = game.player;
+          // 若使用搖桿或觸控裝置，朝目前面向方向瞬移；滑鼠則朝游標方向瞬移
+          if (joystickVisible && game.joystick.active) {
+            game.castWolfBlink(p, p.x + Math.cos(p.facing) * 160, p.y + Math.sin(p.facing) * 160);
+          } else {
+            game.castWolfBlink(p, mouseWorld.x, mouseWorld.y);
+          }
+        },
       },
       {
         id: 'shop',
@@ -318,9 +375,20 @@ function getCommandsForPlayer() {
   }
 }
 
+function syncMobileBuildBanner() {
+  if (!game || !game.buildMode) {
+    mobileBuildBannerEl.classList.add('hidden');
+    return;
+  }
+  const def = BUILDING_TYPES[game.buildMode];
+  mobileBuildTextEl.textContent = `點選草地放置【${def ? def.name : '建築'}】`;
+  mobileBuildBannerEl.classList.remove('hidden');
+}
+
 function toggleBuildMode(typeKey) {
   if (!game || !game.player || game.player.state !== UNIT_STATE.ALIVE) return;
   game.buildMode = game.buildMode === typeKey ? null : typeKey;
+  syncMobileBuildBanner();
   updateCommandCardState();
 }
 
@@ -415,13 +483,14 @@ function updateCommandCardState() {
   }
 }
 
-// ================== 滑鼠與鍵盤 RTS 控制 ==================
+// ================== 滑鼠、觸控與虛擬搖桿控制 ==================
 function updateMouseWorld(clientX, clientY) {
   mouseScreen.x = clientX;
   mouseScreen.y = clientY;
   if (!game) return;
-  mouseWorld.x = game.camera.x - canvas.width / 2 + clientX;
-  mouseWorld.y = game.camera.y - canvas.height / 2 + clientY;
+  const zoom = game.camera.zoom || 1;
+  mouseWorld.x = game.camera.x + (clientX - canvas.width / 2) / zoom;
+  mouseWorld.y = game.camera.y + (clientY - canvas.height / 2) / zoom;
 }
 
 canvas.addEventListener('mousemove', (e) => {
@@ -432,14 +501,18 @@ canvas.addEventListener('contextmenu', (e) => {
   e.preventDefault();
 });
 
-canvas.addEventListener('mousedown', (e) => {
+canvas.addEventListener('pointerdown', (e) => {
   if (!game || game.paused || game.gameOver) return;
+  // 若正在操作虛擬搖桿且是同一根手指，略過畫布點擊
+  if (joystickPointerId !== null && e.pointerId === joystickPointerId) return;
+
   updateMouseWorld(e.clientX, e.clientY);
 
-  // 右鍵：若在建造模式先取消，否則移動/攻擊
-  if (e.button === 2) {
+  // 滑鼠右鍵：若在建造模式先取消，否則移動/攻擊
+  if (e.pointerType === 'mouse' && e.button === 2) {
     if (game.buildMode) {
       game.buildMode = null;
+      syncMobileBuildBanner();
       updateCommandCardState();
       return;
     }
@@ -447,24 +520,88 @@ canvas.addEventListener('mousedown', (e) => {
     return;
   }
 
-  // 左鍵：若在建造模式則放置建築，否則也支援直接移動（方便筆電觸控板試玩）
-  if (e.button === 0) {
+  // 左鍵或手指點擊：若在建造模式則立即放置建築
+  if (e.button === 0 || e.pointerType === 'touch') {
     if (game.buildMode && game.player && game.player.faction === FACTION.SHEEP) {
       const tc = Math.floor(mouseWorld.x / TILE_SIZE - 0.5);
       const tr = Math.floor(mouseWorld.y / TILE_SIZE - 0.5);
       const ok = game.tryBuildFarm(game.player, game.buildMode, tc, tr, false);
-      // 若按住 Shift 可連續蓋房，否則蓋完一座後自動退出建造模式
       if (ok && !e.shiftKey) {
         game.buildMode = null;
+        syncMobileBuildBanner();
         updateCommandCardState();
       }
       return;
     }
-    game.commandMove(mouseWorld.x, mouseWorld.y);
+    // 觸控模式下若未按住搖桿，點擊地圖也可移動／鎖定目標
+    if (e.pointerType !== 'touch' || !game.joystick.active) {
+      game.commandMove(mouseWorld.x, mouseWorld.y);
+    }
   }
 });
 
-// 小地圖點擊與拖曳移鏡
+// 虛擬類比搖桿多點觸控邏輯（支援邊搖桿移動邊點技能／蓋房）
+function resetJoystick() {
+  joystickPointerId = null;
+  joystickZoneEl.classList.remove('active');
+  joystickKnobEl.style.transform = 'translate(0px, 0px)';
+  if (game) {
+    game.joystick.active = false;
+    game.joystick.dx = 0;
+    game.joystick.dy = 0;
+  }
+}
+
+function updateJoystickFromPoint(clientX, clientY) {
+  const rect = joystickBaseEl.getBoundingClientRect();
+  const cx = rect.left + rect.width / 2;
+  const cy = rect.top + rect.height / 2;
+  const maxR = rect.width * 0.42;
+
+  let dx = clientX - cx;
+  let dy = clientY - cy;
+  const dist = Math.hypot(dx, dy);
+  if (dist > maxR) {
+    dx = (dx / dist) * maxR;
+    dy = (dy / dist) * maxR;
+  }
+
+  joystickKnobEl.style.transform = `translate(${dx}px, ${dy}px)`;
+
+  if (game) {
+    game.joystick.active = true;
+    game.joystick.dx = dx / maxR;
+    game.joystick.dy = dy / maxR;
+  }
+}
+
+joystickZoneEl.addEventListener('pointerdown', (e) => {
+  if (!game || game.paused || game.gameOver) return;
+  e.preventDefault();
+  e.stopPropagation();
+  joystickPointerId = e.pointerId;
+  joystickZoneEl.setPointerCapture(e.pointerId);
+  joystickZoneEl.classList.add('active');
+  updateJoystickFromPoint(e.clientX, e.clientY);
+});
+
+joystickZoneEl.addEventListener('pointermove', (e) => {
+  if (joystickPointerId !== e.pointerId) return;
+  e.preventDefault();
+  updateJoystickFromPoint(e.clientX, e.clientY);
+});
+
+joystickZoneEl.addEventListener('pointerup', (e) => {
+  if (joystickPointerId !== e.pointerId) return;
+  resetJoystick();
+});
+
+joystickZoneEl.addEventListener('pointercancel', (e) => {
+  if (joystickPointerId !== e.pointerId) return;
+  resetJoystick();
+});
+
+// 小地圖點擊與拖曳移鏡（同時支援滑鼠與觸控）
 function panToMinimapEvent(e) {
   if (!game) return;
   const rect = minimapCanvas.getBoundingClientRect();
@@ -476,14 +613,19 @@ function panToMinimapEvent(e) {
   syncCamLockUI();
 }
 
-minimapCanvas.addEventListener('mousedown', (e) => {
+minimapCanvas.addEventListener('pointerdown', (e) => {
+  e.stopPropagation();
   isDraggingMinimap = true;
+  minimapCanvas.setPointerCapture(e.pointerId);
   panToMinimapEvent(e);
 });
-window.addEventListener('mousemove', (e) => {
+minimapCanvas.addEventListener('pointermove', (e) => {
   if (isDraggingMinimap) panToMinimapEvent(e);
 });
-window.addEventListener('mouseup', () => {
+minimapCanvas.addEventListener('pointerup', () => {
+  isDraggingMinimap = false;
+});
+minimapCanvas.addEventListener('pointercancel', () => {
   isDraggingMinimap = false;
 });
 
@@ -694,9 +836,10 @@ function loop(now) {
   lastTime = now;
 
   if (game) {
-    // 隨時更新滑鼠世界座標（鏡頭移動時建造預覽才不會漂移）
-    mouseWorld.x = game.camera.x - canvas.width / 2 + mouseScreen.x;
-    mouseWorld.y = game.camera.y - canvas.height / 2 + mouseScreen.y;
+    // 隨時更新滑鼠世界座標（納入縮放係數，鏡頭移動時建造預覽才不會漂移）
+    const zoom = game.camera.zoom || 1;
+    mouseWorld.x = game.camera.x + (mouseScreen.x - canvas.width / 2) / zoom;
+    mouseWorld.y = game.camera.y + (mouseScreen.y - canvas.height / 2) / zoom;
 
     game.update(dt, canvas.width, canvas.height);
     renderer.render(game, mouseWorld);

@@ -255,12 +255,15 @@ export class Renderer {
     const ctx = this.ctx;
     const cw = this.canvas.width;
     const ch = this.canvas.height;
+    const zoom = game.camera.zoom || 1;
+    const viewW = cw / zoom;
+    const viewH = ch / zoom;
 
     ctx.clearRect(0, 0, cw, ch);
     ctx.fillStyle = '#142614';
     ctx.fillRect(0, 0, cw, ch);
 
-    // 計算鏡頭偏移（含震動）
+    // 計算鏡頭偏移（含震動與手機縮放視野）
     let shakeX = 0;
     let shakeY = 0;
     if (game.shakeTime > 0) {
@@ -268,17 +271,18 @@ export class Renderer {
       shakeY = (Math.random() - 0.5) * game.shakeIntensity * 2;
     }
 
-    const camLeft = Math.round(game.camera.x - cw / 2 + shakeX);
-    const camTop = Math.round(game.camera.y - ch / 2 + shakeY);
+    const camLeft = Math.round(game.camera.x - viewW / 2 + shakeX);
+    const camTop = Math.round(game.camera.y - viewH / 2 + shakeY);
 
     ctx.save();
+    ctx.scale(zoom, zoom);
     ctx.translate(-camLeft, -camTop);
 
     // 1. 貼上靜態地形快取（僅繪製可視區域）
     const sx = Math.max(0, camLeft);
     const sy = Math.max(0, camTop);
-    const sw = Math.min(WORLD_WIDTH - sx, cw + 4);
-    const sh = Math.min(WORLD_HEIGHT - sy, ch + 4);
+    const sw = Math.min(WORLD_WIDTH - sx, viewW + 4);
+    const sh = Math.min(WORLD_HEIGHT - sy, viewH + 4);
     if (sw > 0 && sh > 0) {
       ctx.drawImage(this.terrainCache, sx, sy, sw, sh, sx, sy, sw, sh);
     }
@@ -300,7 +304,7 @@ export class Renderer {
 
     // 4. 繪製建築（依 Y 排序呈現立體感）
     for (const b of game.buildings) {
-      if (b.x < camLeft - 80 || b.x > camLeft + cw + 80 || b.y < camTop - 80 || b.y > camTop + ch + 80) continue;
+      if (b.x < camLeft - 80 || b.x > camLeft + viewW + 80 || b.y < camTop - 80 || b.y > camTop + viewH + 80) continue;
       // 迷霧中已探索區域仍可看到上次位置，未探索區域不顯示
       const fog = game.fogGrid[b.tileR * MAP_COLS + b.tileC];
       if (game.config.fogOfWar && fog === 0) continue;
@@ -321,7 +325,7 @@ export class Renderer {
     // 7. 繪製所有單位（依 Y 排序）
     const sortedUnits = [...game.units].sort((a, b) => a.y - b.y);
     for (const u of sortedUnits) {
-      if (u.x < camLeft - 60 || u.x > camLeft + cw + 60 || u.y < camTop - 60 || u.y > camTop + ch + 60) continue;
+      if (u.x < camLeft - 60 || u.x > camLeft + viewW + 60 || u.y < camTop - 60 || u.y > camTop + viewH + 60) continue;
 
       const isAlly = u.faction === game.config.playerFaction;
       const visible = isAlly || game.isPointVisibleToPlayer(u.x, u.y);
@@ -383,7 +387,7 @@ export class Renderer {
 
     // 10. 繪製戰爭迷霧遮罩
     if (game.config.fogOfWar) {
-      this.renderFogOfWar(ctx, game, camLeft, camTop, cw, ch);
+      this.renderFogOfWar(ctx, game, camLeft, camTop, viewW, viewH);
     }
 
     // 11. 繪製飄浮傷害與金幣文字（在迷霧之上確保清晰）
@@ -402,8 +406,8 @@ export class Renderer {
 
     ctx.restore();
 
-    // 12. 繪製右下/左下小地圖
-    this.renderMinimap(game, camLeft, camTop, cw, ch);
+    // 12. 繪製小地圖
+    this.renderMinimap(game, camLeft, camTop, viewW, viewH);
   }
 
   renderPrisonEffects(ctx, game) {
