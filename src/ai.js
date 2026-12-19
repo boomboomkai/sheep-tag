@@ -28,6 +28,7 @@ export function updateAI(game, dt) {
     if (u.faction === FACTION.SHEEP) {
       updateSheepAI(game, u, diff);
     } else {
+      if (game.prepTimeLeft > 0) continue;
       updateWolfAI(game, u, diff);
     }
   }
@@ -149,19 +150,29 @@ function updateSheepAI(game, sheep, diff) {
     }
   }
 
-  // 4. 安全且金幣足夠：建造黃金穀倉或冰霜農場發展經濟
-  if (sheep.gold >= BUILDING_TYPES.gold_farm.cost && sheep.cooldowns.build <= 0 && Math.random() < 0.18) {
-    const tc = Math.floor(sheep.x / TILE_SIZE) + (Math.random() < 0.5 ? 2 : -3);
-    const tr = Math.floor(sheep.y / TILE_SIZE) + (Math.random() < 0.5 ? 2 : -3);
-    const typeKey = sheep.gold >= 60 && Math.random() < 0.45 ? 'frost_tower' : 'gold_farm';
+  // 4. 安全且金幣足夠：在森林基地內建造黃金穀倉、冰霜農場或小羊農場防線
+  if (sheep.cooldowns.build <= 0 && Math.random() < (game.prepTimeLeft > 0 ? 0.55 : 0.25)) {
+    const offsets = [
+      [2, 0], [-3, 0], [0, 2], [0, -3], [2, 2], [-3, -3],
+    ];
+    const [oc, or] = offsets[Math.floor(Math.random() * offsets.length)];
+    const tc = Math.floor(sheep.x / TILE_SIZE) + oc;
+    const tr = Math.floor(sheep.y / TILE_SIZE) + or;
+    let typeKey = 'farm';
+    if (sheep.gold >= BUILDING_TYPES.frost_tower.cost && Math.random() < 0.4) {
+      typeKey = 'frost_tower';
+    } else if (sheep.gold >= BUILDING_TYPES.gold_farm.cost && Math.random() < 0.65) {
+      typeKey = 'gold_farm';
+    }
     game.tryBuildFarm(sheep, typeKey, tc, tr, true);
   }
 
-  // 5. 閒置巡遊：移動到地圖安全角落或樹林縫隙附近
+  // 5. 閒置巡遊：停留在外圍森林基地空地附近（避免無故走進中央監獄送頭）
   if (!sheep.path || sheep.path.length === 0) {
     sheep.aiState = 'roam';
-    const rx = (4 + Math.random() * (MAP_COLS - 8)) * TILE_SIZE;
-    const ry = (4 + Math.random() * (MAP_ROWS - 8)) * TILE_SIZE;
+    const base = game.map.sheepSpawns[sheep.id % game.map.sheepSpawns.length];
+    const rx = Math.max(TILE_SIZE * 4, Math.min((MAP_COLS - 4) * TILE_SIZE, base.x + (Math.random() - 0.5) * 180));
+    const ry = Math.max(TILE_SIZE * 4, Math.min((MAP_ROWS - 4) * TILE_SIZE, base.y + (Math.random() - 0.5) * 180));
     const c = Math.floor(rx / TILE_SIZE);
     const r = Math.floor(ry / TILE_SIZE);
     if (!game.map.isBlocked(c, r, false)) {
@@ -189,11 +200,29 @@ function updateWolfAI(game, wolf, diff) {
     if (s.faction !== FACTION.SHEEP || s.state !== UNIT_STATE.ALIVE) continue;
     const d = Math.hypot(s.x - wolf.x, s.y - wolf.y);
     if (s.invisTimer > 0 && !game.isRevealedToWolves(s.x, s.y)) continue;
-    // 狼優先鎖定視野內或全圖範圍內最近的羊（高難度索敵距離更廣）
-    const detectRange = wolf.effectiveVision * (1.2 + diff.aiReaction * 0.8);
+    // 狼優先鎖定視野內最近的羊（避免全圖透視感）
+    const detectRange = wolf.effectiveVision * (0.65 + diff.aiReaction * 0.45);
     if (d < detectRange && d < bestDist) {
       bestDist = d;
       bestSheep = s;
+    }
+  }
+
+  // 2.5 若周圍有多棵擋路的森林樹木且「裂木狂斬」就緒 -> 直接開清樹技能劈開森林！
+  if (!wolf.isIllusion && wolf.cooldowns.timber <= 0) {
+    let nearbyTrees = 0;
+    const cc = Math.floor(wolf.x / TILE_SIZE);
+    const cr = Math.floor(wolf.y / TILE_SIZE);
+    for (let r = cr - 2; r <= cr + 2; r++) {
+      for (let c = cc - 2; c <= cc + 2; c++) {
+        if (game.map.isDestructibleTree(c, r)) nearbyTrees++;
+      }
+    }
+    if (nearbyTrees >= 5 && (bestSheep || Math.random() < 0.16)) {
+      if (game.castWolfTimberCleave(wolf)) {
+        // AI 野狼清樹冷卻稍長，避免 3 隻 AI 狼瞬間把整座森林剃光
+        wolf.cooldowns.timber = 13.5;
+      }
     }
   }
 
@@ -203,14 +232,15 @@ function updateWolfAI(game, wolf, diff) {
 
     // 施放技能
     if (!wolf.isIllusion) {
-      if (bestDist > 130 && bestDist < 340 && wolf.cooldowns.windwalk <= 0 && Math.random() < 0.35) {
+      if (bestDist > 130 && bestDist < 340 && wolf.cooldowns.windwalk <= 0 && Math.random() < 0.3) {
         game.castWolfWindWalk(wolf);
-      } else if (bestDist < 165 && wolf.cooldowns.howl <= 0 && Math.random() < 0.45) {
+      } else if (bestDist < 165 && wolf.cooldowns.howl <= 0 && Math.random() < 0.4) {
         game.castWolfHowl(wolf);
-      } else if (bestDist < 240 && wolf.cooldowns.mirror <= 0 && Math.random() < 0.25) {
-        game.castWolfMirror(wolf);
-      } else if (bestDist < 120 && wolf.cooldowns.frenzy <= 0 && Math.random() < 0.35) {
+      } else if (bestDist < 190 && wolf.cooldowns.frenzy <= 0 && Math.random() < 0.14) {
         game.castWolfFrenzy(wolf);
+        if (game.config.difficulty === 'hard' && wolf.cooldowns.mirror <= 0) {
+          game.castWolfMirror(wolf);
+        }
       }
     }
 
@@ -221,17 +251,18 @@ function updateWolfAI(game, wolf, diff) {
       if (bd <= wolf.attackRange + 28) {
         wolf.attackTargetId = blockingBuilding.id;
         wolf.path = [];
-        if (!wolf.isIllusion && wolf.cooldowns.frenzy <= 0) {
-          game.castWolfFrenzy(wolf);
+        if (!wolf.isIllusion && wolf.cooldowns.timber <= 0) {
+          game.castWolfTimberCleave(wolf);
         }
         return;
       }
     }
 
-    // 使用 2×2 雙尺寸 A* 尋路，允許評估拆房穿越（成本 5.5）
+    // 使用 2×2 雙尺寸 A* 尋路，允許評估拆房與砍樹穿越
     wolf.path = findPath(game.map, wolf.x, wolf.y, bestSheep.x, bestSheep.y, {
       footprintSize: 2,
       buildingCost: 5.5,
+      treeCost: 6.5,
       maxNodes: 380,
     });
     return;
@@ -252,30 +283,30 @@ function updateWolfAI(game, wolf, diff) {
     wolf.path = findPath(game.map, wolf.x, wolf.y, nearFarm.x, nearFarm.y, {
       footprintSize: 2,
       buildingCost: 4,
+      treeCost: 6,
       maxNodes: 260,
     });
     return;
   }
 
-  // 5. 巡邏：如果有靈魂在監獄，其中一隻狼傾向在監獄外圍巡防，其餘往地圖四象限搜索
+  // 5. 巡邏：往森林基地區域開路搜索
   if (!wolf.path || wolf.path.length === 0) {
     const spirits = game.units.filter(
       (u) => u.faction === FACTION.SHEEP && u.state === UNIT_STATE.SPIRIT
     );
     let tx, ty;
-    if (spirits.length > 0 && wolf.id % 2 === 0 && Math.random() < 0.55) {
+    if (spirits.length > 0 && wolf.id % 2 === 0 && Math.random() < 0.5) {
       const ang = Math.random() * Math.PI * 2;
       tx = game.map.prisonCenter.x + Math.cos(ang) * 160;
       ty = game.map.prisonCenter.y + Math.sin(ang) * 160;
     } else {
-      // 往地圖上存活小羊的大致區域巡邏（帶隨機偏移避免作弊感）
       const aliveSheep = game.units.filter(
         (u) => u.faction === FACTION.SHEEP && u.state === UNIT_STATE.ALIVE
       );
-      if (aliveSheep.length > 0 && Math.random() < 0.65) {
+      if (aliveSheep.length > 0 && Math.random() < 0.22) {
         const pick = aliveSheep[Math.floor(Math.random() * aliveSheep.length)];
-        tx = Math.max(TILE_SIZE * 4, Math.min((MAP_COLS - 4) * TILE_SIZE, pick.x + (Math.random() - 0.5) * 420));
-        ty = Math.max(TILE_SIZE * 4, Math.min((MAP_ROWS - 4) * TILE_SIZE, pick.y + (Math.random() - 0.5) * 420));
+        tx = Math.max(TILE_SIZE * 4, Math.min((MAP_COLS - 4) * TILE_SIZE, pick.x + (Math.random() - 0.5) * 560));
+        ty = Math.max(TILE_SIZE * 4, Math.min((MAP_ROWS - 4) * TILE_SIZE, pick.y + (Math.random() - 0.5) * 560));
       } else {
         tx = (5 + Math.random() * (MAP_COLS - 10)) * TILE_SIZE;
         ty = (5 + Math.random() * (MAP_ROWS - 10)) * TILE_SIZE;
@@ -284,6 +315,7 @@ function updateWolfAI(game, wolf, diff) {
     wolf.path = findPath(game.map, wolf.x, wolf.y, tx, ty, {
       footprintSize: 2,
       buildingCost: 6,
+      treeCost: 6.5,
       maxNodes: 360,
     });
   }

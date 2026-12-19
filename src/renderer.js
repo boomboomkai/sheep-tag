@@ -210,12 +210,47 @@ export class Renderer {
   }
 
   /**
+   * 當森林樹木被野狼砍倒或「裂木狂斬」清空時，即時局部重繪離屏地形與小地圖（零效能損耗）
+   */
+  flushDirtyTiles(map) {
+    if (!map.dirtyTiles || map.dirtyTiles.length === 0) return;
+    const tctx = this.terrainCache.getContext('2d');
+    const mctx = this.minimapBase.getContext('2d');
+    const sx = this.minimapBase.width / MAP_COLS;
+    const sy = this.minimapBase.height / MAP_ROWS;
+
+    while (map.dirtyTiles.length > 0) {
+      const { c, r } = map.dirtyTiles.pop();
+      const x = c * TILE_SIZE;
+      const y = r * TILE_SIZE;
+      const hash = ((c * 73856093) ^ (r * 19349663)) & 255;
+
+      // 重繪為翠綠草地 + 一個小小木樁痕跡
+      tctx.fillStyle = hash % 2 === 0 ? '#3a6b35' : '#366432';
+      tctx.fillRect(x, y, TILE_SIZE, TILE_SIZE);
+      tctx.fillStyle = 'rgba(92, 61, 36, 0.55)';
+      tctx.beginPath();
+      tctx.arc(x + TILE_SIZE * 0.5, y + TILE_SIZE * 0.52, 4.5, 0, Math.PI * 2);
+      tctx.fill();
+      tctx.fillStyle = 'rgba(180, 138, 86, 0.7)';
+      tctx.beginPath();
+      tctx.arc(x + TILE_SIZE * 0.5, y + TILE_SIZE * 0.52, 2.5, 0, Math.PI * 2);
+      tctx.fill();
+
+      // 同步更新小地圖
+      mctx.fillStyle = '#366332';
+      mctx.fillRect(c * sx, r * sy, Math.ceil(sx), Math.ceil(sy));
+    }
+  }
+
+  /**
    * 渲染主遊戲畫面
    */
   render(game, mouseWorld) {
     if (!this.terrainCache) {
       this.buildTerrainCache(game.map);
     }
+    this.flushDirtyTiles(game.map);
 
     const ctx = this.ctx;
     const cw = this.canvas.width;
@@ -313,6 +348,25 @@ export class Renderer {
       ctx.shadowBlur = 10;
       ctx.beginPath();
       ctx.arc(p.x, p.y, 5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    // 8.5 繪製野狼「裂木狂斬」大範圍清樹旋風特效
+    for (const sw of game.slashWaves) {
+      const progress = 1 - sw.life / sw.maxLife;
+      const r = sw.radius * (0.45 + 0.55 * progress);
+      ctx.save();
+      ctx.globalAlpha = Math.max(0, 1 - progress);
+      ctx.strokeStyle = '#fb923c';
+      ctx.lineWidth = 7 * (1 - progress * 0.6);
+      ctx.beginPath();
+      ctx.arc(sw.x, sw.y, r, 0, Math.PI * 2);
+      ctx.stroke();
+
+      ctx.fillStyle = 'rgba(251, 146, 60, 0.18)';
+      ctx.beginPath();
+      ctx.arc(sw.x, sw.y, r, 0, Math.PI * 2);
       ctx.fill();
       ctx.restore();
     }

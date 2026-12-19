@@ -31,10 +31,12 @@ export class Game {
     this.particles = [];
     this.floatingTexts = [];
     this.clickIndicators = [];
+    this.slashWaves = []; // 野狼「裂木狂斬」旋風斬擊特效
     this.notifications = []; // 頂部即時戰報
 
     this.player = null;
     this.timeLeft = this.config.durationSec;
+    this.prepTimeLeft = this.config.playerFaction === FACTION.SHEEP ? 15 : 6; // 開局小羊先逃跑建基地時間
     this.elapsedTime = 0;
     this.paused = false;
     this.gameOver = false;
@@ -122,8 +124,8 @@ export class Game {
 
     this.pushNotification(
       isPlayerSheep
-        ? '🐑 遊戲開始！利用 [Q/W/E/R] 蓋農場卡位，鑽 1 格樹縫撐過倒數，記得去中央監獄救隊友！'
-        : '🐺 狩獵開始！拆毀羊的農場賺取金幣，按 [B] 開啟商店買裝備，將所有小羊送進中央監獄！',
+        ? `🌲 森林備戰 ${this.prepTimeLeft} 秒！趁野狼尚未出籠，快鑽進森林空地蓋黃金穀倉 [R] 與農場 [Q/W/E] 建立基地！`
+        : `🐺 小羊正在森林逃竄（${this.prepTimeLeft} 秒後出籠）！出籠後可用 [W] 裂木狂斬大範圍清樹破陣！`,
       'info'
     );
   }
@@ -179,10 +181,15 @@ export class Game {
   commandMove(worldX, worldY) {
     const p = this.player;
     if (!p || p.state !== UNIT_STATE.ALIVE || this.gameOver) return;
+    if (p.faction === FACTION.WOLF && this.prepTimeLeft > 0) {
+      this.addFloatingText(p.x, p.y - 24, `還有 ${Math.ceil(this.prepTimeLeft)} 秒出籠！`, '#fbbf24', 13);
+      return;
+    }
 
     p.attackTargetId = null;
+    p.chopTarget = null;
 
-    // 若玩家是野狼且右鍵點到敵方小羊或建築 -> 自動切換為追擊/拆房
+    // 若玩家是野狼且右鍵點到敵方小羊、建築或樹木 -> 自動切換為追擊/拆房/砍樹
     if (p.faction === FACTION.WOLF) {
       const clickedSheep = this.findUnitAt(worldX, worldY, FACTION.SHEEP, 28);
       if (clickedSheep) {
@@ -190,6 +197,7 @@ export class Game {
         p.path = findPath(this.map, p.x, p.y, clickedSheep.x, clickedSheep.y, {
           footprintSize: 2,
           buildingCost: 6,
+          treeCost: 6.5,
           maxNodes: 420,
         });
         this.clickIndicators.push({ x: clickedSheep.x, y: clickedSheep.y, color: '#ff5252', life: 0.45 });
@@ -201,17 +209,31 @@ export class Game {
         p.path = findPath(this.map, p.x, p.y, clickedBuilding.x, clickedBuilding.y, {
           footprintSize: 2,
           buildingCost: 4,
+          treeCost: 6.5,
           maxNodes: 420,
         });
         this.clickIndicators.push({ x: clickedBuilding.x, y: clickedBuilding.y, color: '#ff9800', life: 0.45 });
         return;
       }
+      const tc = Math.floor(worldX / TILE_SIZE);
+      const tr = Math.floor(worldY / TILE_SIZE);
+      if (this.map.isDestructibleTree(tc, tr)) {
+        p.chopTarget = { c: tc, r: tr };
+        p.path = findPath(this.map, p.x, p.y, (tc + 0.5) * TILE_SIZE, (tr + 0.5) * TILE_SIZE, {
+          footprintSize: 2,
+          buildingCost: 5,
+          treeCost: 4,
+          maxNodes: 420,
+        });
+        this.clickIndicators.push({ x: (tc + 0.5) * TILE_SIZE, y: (tr + 0.5) * TILE_SIZE, color: '#a3e635', life: 0.45 });
+        return;
+      }
     }
 
-    // 若玩家是小羊且右鍵點到「自己蓋的農場」且按住 Shift -> 快速拆除
     p.path = findPath(this.map, p.x, p.y, worldX, worldY, {
       footprintSize: p.footprintSize,
       buildingCost: p.faction === FACTION.WOLF ? 7 : 0,
+      treeCost: p.faction === FACTION.WOLF ? 6.5 : 0,
       maxNodes: 460,
     });
     p.moveTarget = { x: worldX, y: worldY };
@@ -395,6 +417,82 @@ export class Game {
     }
     if (unit.isPlayer) {
       this.addFloatingText(unit.x, unit.y - 24, '疾風步！', '#c084fc', 14);
+    }
+    return true;
+  }
+
+  castWolfTimberCleave(unit) {
+    if (!unit || unit.faction !== FACTION.WOLF || unit.state !== UNIT_STATE.ALIVE) return false;
+    if (this.prepTimeLeft > 0) {
+      if (unit.isPlayer) sound.playError();
+      return false;
+    }
+    if (unit.cooldowns.timber > 0) {
+      if (unit.isPlayer) sound.playError();
+      return false;
+    }
+
+    unit.cooldowns.timber = 7.5;
+    unit.attackAnim = 1;
+    unit.invisTimer = 0;
+
+    // 清樹半徑隨拆房巨爪等級提升（基礎 135px，可一口氣清掉大片森林！）
+    const radius = 135 + unit.items.claws * 16;
+    const rTiles = Math.ceil(radius / TILE_SIZE);
+    const cc = Math.floor(unit.x / TILE_SIZE);
+    const cr = Math.floor(unit.y / TILE_SIZE);
+
+    let cleared = 0;
+    for (let r = cr - rTiles; r <= cr + rTiles; r++) {
+      for (let c = cc - rTiles; c <= cc + rTiles; c++) {
+        const tx = (c + 0.5) * TILE_SIZE;
+        const ty = (r + 0.5) * TILE_SIZE;
+        if (Math.hypot(tx - unit.x, ty - unit.y) <= radius) {
+          if (this.map.clearTree(c, r)) {
+            cleared++;
+            if (cleared <= 18) {
+              this.spawnParticles(tx, ty, '#4ade80', 3, 90);
+              this.spawnParticles(tx, ty, '#8b5a2b', 2, 70);
+            }
+          }
+        }
+      }
+    }
+
+    // 同時對範圍內的農場造成重創！
+    const cleaveDmg = Math.round(unit.effectiveAttackDamage * 1.45);
+    for (const b of [...this.buildings]) {
+      if (Math.hypot(b.x - unit.x, b.y - unit.y) <= radius + 16) {
+        this.damageBuilding(b, cleaveDmg, unit);
+      }
+    }
+
+    // 給予清樹金幣獎勵
+    if (cleared > 0) {
+      const realWolf = unit.isIllusion
+        ? this.units.find((u) => u.id === unit.ownerId) || unit
+        : unit;
+      const bonus = cleared * 2;
+      realWolf.gold += bonus;
+      realWolf.stats.treesCleared += cleared;
+      if (realWolf.isPlayer) {
+        this.addFloatingText(unit.x, unit.y - 28, `🪓 清空 ${cleared} 棵樹 +${bonus}G！`, '#a3e635', 14);
+      }
+    } else if (unit.isPlayer) {
+      this.addFloatingText(unit.x, unit.y - 28, '🪓 裂木狂斬！', '#fb923c', 14);
+    }
+
+    this.slashWaves.push({
+      x: unit.x,
+      y: unit.y,
+      radius,
+      life: 0.35,
+      maxLife: 0.35,
+    });
+
+    if (unit.isPlayer || this.isPointVisibleToPlayer(unit.x, unit.y)) {
+      sound.playDestroy();
+      this.triggerShake(5, 0.2);
     }
     return true;
   }
@@ -585,7 +683,18 @@ export class Game {
 
     const clampedDt = Math.min(dt, 0.05);
     this.elapsedTime += clampedDt;
-    this.timeLeft = Math.max(0, this.timeLeft - clampedDt);
+
+    // 處理開局準備倒數（小羊先逃跑建基地，倒數結束野狼才出籠）
+    if (this.prepTimeLeft > 0) {
+      this.prepTimeLeft = Math.max(0, this.prepTimeLeft - clampedDt);
+      if (this.prepTimeLeft === 0) {
+        this.pushNotification('🐺 準備時間結束！野狼正式出籠，狩獵開始！', 'danger');
+        sound.playHowl();
+        this.triggerShake(4, 0.25);
+      }
+    } else {
+      this.timeLeft = Math.max(0, this.timeLeft - clampedDt);
+    }
 
     // 震動衰減
     if (this.shakeTime > 0) {
@@ -624,6 +733,7 @@ export class Game {
   handlePlayerKeyboardMove(dt) {
     const p = this.player;
     if (!p || p.state !== UNIT_STATE.ALIVE) return;
+    if (p.faction === FACTION.WOLF && this.prepTimeLeft > 0) return;
 
     let dx = 0;
     let dy = 0;
@@ -693,9 +803,15 @@ export class Game {
 
       if (u.state !== UNIT_STATE.ALIVE) continue;
 
+      // 野狼在開局備戰期間先原地待命，讓小羊逃跑建基地
+      if (u.faction === FACTION.WOLF && this.prepTimeLeft > 0) {
+        u.path = [];
+        continue;
+      }
+
       // 基礎被動金幣收入
       if (u.faction === FACTION.SHEEP) {
-        u.gold += 1.6 * dt;
+        u.gold += 2.2 * dt;
         aliveSheep.push(u);
       } else if (!u.isIllusion) {
         u.gold += 1.8 * dt;
@@ -722,12 +838,17 @@ export class Game {
           const ny = u.y + (dy / dist) * step;
           const resolved = this.map.resolveCircleCollision(nx, ny, u.radius, false);
 
-          // 若狼移動被卡住（例如面前有新蓋的農場），觸發自動尋找最近農場拆毀
+          // 若狼移動被卡住 -> 優先拆農場，其次直接砍倒擋路的森林樹木！
           const moved = Math.hypot(resolved.x - u.x, resolved.y - u.y);
-          if (u.faction === FACTION.WOLF && moved < step * 0.25) {
+          if (u.faction === FACTION.WOLF && moved < step * 0.3) {
             const nearB = this.findNearestBuilding(u.x, u.y, 72);
             if (nearB) {
               u.attackTargetId = nearB.id;
+            } else {
+              const blockingTree = this.findBlockingTree(u.x, u.y, Math.atan2(dy, dx));
+              if (blockingTree) {
+                u.chopTarget = blockingTree;
+              }
             }
           }
 
@@ -834,7 +955,53 @@ export class Game {
           }
         }
       }
+      return;
     }
+
+    // 檢查是否需要揮爪砍伐擋路的樹木
+    if (wolf.chopTarget && wolf.attackTimer <= 0) {
+      const { c, r } = wolf.chopTarget;
+      if (!this.map.isDestructibleTree(c, r)) {
+        wolf.chopTarget = null;
+      } else {
+        const tx = (c + 0.5) * TILE_SIZE;
+        const ty = (r + 0.5) * TILE_SIZE;
+        if (Math.hypot(tx - wolf.x, ty - wolf.y) <= wolf.attackRange + 26) {
+          wolf.facing = Math.atan2(ty - wolf.y, tx - wolf.x);
+          wolf.attackTimer = wolf.effectiveAttackCooldown;
+          wolf.attackAnim = 1;
+          const felled = this.map.damageTree(c, r, wolf.effectiveAttackDamage);
+          this.spawnParticles(tx, ty, felled ? '#4ade80' : '#8b5a2b', felled ? 8 : 4, 70);
+          if (wolf.isPlayer || this.isPointVisibleToPlayer(tx, ty)) {
+            if (felled) sound.playDestroy();
+            else sound.playBite();
+          }
+          if (felled) {
+            const realWolf = wolf.isIllusion
+              ? this.units.find((u) => u.id === wolf.ownerId) || wolf
+              : wolf;
+            realWolf.gold += 3;
+            realWolf.stats.treesCleared++;
+            wolf.chopTarget = null;
+          }
+        }
+      }
+    }
+  }
+
+  findBlockingTree(x, y, angle) {
+    for (const dist of [28, 42]) {
+      for (const da of [0, 0.45, -0.45]) {
+        const px = x + Math.cos(angle + da) * dist;
+        const py = y + Math.sin(angle + da) * dist;
+        const c = Math.floor(px / TILE_SIZE);
+        const r = Math.floor(py / TILE_SIZE);
+        if (this.map.isDestructibleTree(c, r)) {
+          return { c, r };
+        }
+      }
+    }
+    return null;
   }
 
   catchSheep(wolf, sheep) {
@@ -1049,6 +1216,11 @@ export class Game {
     for (let i = this.clickIndicators.length - 1; i >= 0; i--) {
       this.clickIndicators[i].life -= dt;
       if (this.clickIndicators[i].life <= 0) this.clickIndicators.splice(i, 1);
+    }
+
+    for (let i = this.slashWaves.length - 1; i >= 0; i--) {
+      this.slashWaves[i].life -= dt;
+      if (this.slashWaves[i].life <= 0) this.slashWaves.splice(i, 1);
     }
 
     for (let i = this.notifications.length - 1; i >= 0; i--) {

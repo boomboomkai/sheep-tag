@@ -70,7 +70,7 @@ export function findPath(
   startY,
   goalX,
   goalY,
-  { footprintSize = 1, buildingCost = 0, maxNodes = 480 } = {}
+  { footprintSize = 1, buildingCost = 0, treeCost = 0, maxNodes = 480 } = {}
 ) {
   const sc = Math.max(0, Math.min(MAP_COLS - footprintSize, Math.floor(startX / TILE_SIZE - (footprintSize - 1) * 0.5)));
   const sr = Math.max(0, Math.min(MAP_ROWS - footprintSize, Math.floor(startY / TILE_SIZE - (footprintSize - 1) * 0.5)));
@@ -86,16 +86,28 @@ export function findPath(
       return Infinity;
     }
     let hasBuilding = false;
+    let hasTree = false;
     for (let dr = 0; dr < footprintSize; dr++) {
       for (let dc = 0; dc < footprintSize; dc++) {
-        if (map.isSolidTerrain(c + dc, r + dr)) return Infinity;
-        if (map.buildingGrid[map.idx(c + dc, r + dr)] !== 0) {
+        const tc = c + dc;
+        const tr = r + dr;
+        if (map.isSolidTerrain(tc, tr)) {
+          if (treeCost > 0 && map.isDestructibleTree(tc, tr)) {
+            hasTree = true;
+          } else {
+            return Infinity;
+          }
+        }
+        if (map.buildingGrid[map.idx(tc, tr)] !== 0) {
           hasBuilding = true;
         }
       }
     }
     if (hasBuilding) {
       return buildingCost > 0 ? buildingCost : Infinity;
+    }
+    if (hasTree) {
+      return treeCost;
     }
     return 1;
   };

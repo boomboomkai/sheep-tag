@@ -155,24 +155,24 @@ export const DEFAULT_CONFIG = {
   fogOfWar: true,
 };
 
-// 難度係數
+// 難度係數（整體調降讓小羊能安心在森林建基地、拉鋸更有趣）
 export const DIFFICULTY_PARAMS = {
   easy: {
-    wolfSpeedMult: 0.90,
-    wolfDmgMult: 0.85,
-    aiReaction: 0.65,
-    sheepAiSmartness: 0.75,
+    wolfSpeedMult: 0.72,
+    wolfDmgMult: 0.72,
+    aiReaction: 0.5,
+    sheepAiSmartness: 0.88,
   },
   normal: {
-    wolfSpeedMult: 1.0,
-    wolfDmgMult: 1.0,
-    aiReaction: 0.85,
-    sheepAiSmartness: 0.9,
+    wolfSpeedMult: 0.82,
+    wolfDmgMult: 0.85,
+    aiReaction: 0.68,
+    sheepAiSmartness: 0.94,
   },
   hard: {
-    wolfSpeedMult: 1.08,
-    wolfDmgMult: 1.2,
-    aiReaction: 1.0,
+    wolfSpeedMult: 0.96,
+    wolfDmgMult: 1.08,
+    aiReaction: 0.92,
     sheepAiSmartness: 1.0,
   },
 };

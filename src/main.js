@@ -260,14 +260,14 @@ function getCommandsForPlayer() {
         action: () => game.castWolfWindWalk(game.player),
       },
       {
-        id: 'mirror',
+        id: 'timber',
         key: 'W',
-        icon: '🐺',
-        label: '鏡像分身',
+        icon: '🪓',
+        label: '裂木狂斬',
         cost: 0,
-        cdKey: 'mirror',
-        desc: '召喚 2 隻分身協助追擊、圍堵小羊與拆房，持續 16 秒（冷卻 22 秒）。',
-        action: () => game.castWolfMirror(game.player),
+        cdKey: 'timber',
+        desc: '大範圍旋風斬擊，一口氣清空周圍大片森林樹木（每棵 +2G）並重創範圍內農場（冷卻 7.5 秒）！',
+        action: () => game.castWolfTimberCleave(game.player),
       },
       {
         id: 'howl',
@@ -283,11 +283,16 @@ function getCommandsForPlayer() {
         id: 'frenzy',
         key: 'R',
         icon: '🔥',
-        label: '血性狂暴',
+        label: '狂暴分身',
         cost: 0,
         cdKey: 'frenzy',
-        desc: '6.5 秒內攻速暴增、傷害 +60% 且拆房附帶範圍濺射，專克農場海（冷卻 20 秒）。',
-        action: () => game.castWolfFrenzy(game.player),
+        desc: '進入血性狂暴（攻速暴增＋濺射拆房）並同時召喚 2 隻鏡像分身圍獵（冷卻 20 秒）。',
+        action: () => {
+          const ok = game.castWolfFrenzy(game.player);
+          if (ok && game.player.cooldowns.mirror <= 0) {
+            game.castWolfMirror(game.player);
+          }
+        },
       },
       {
         id: 'wolfBlink',
@@ -537,9 +542,12 @@ window.addEventListener('keydown', (e) => {
     else if (e.code === 'KeyS') game.castSheepInvis(p);
   } else {
     if (e.code === 'KeyQ' || e.code === 'Digit1') game.castWolfWindWalk(p);
-    else if (e.code === 'KeyW' || e.code === 'Digit2') game.castWolfMirror(p);
+    else if (e.code === 'KeyW' || e.code === 'Digit2') game.castWolfTimberCleave(p);
     else if (e.code === 'KeyE' || e.code === 'Digit3') game.castWolfHowl(p);
-    else if (e.code === 'KeyR' || e.code === 'Digit4') game.castWolfFrenzy(p);
+    else if (e.code === 'KeyR' || e.code === 'Digit4') {
+      const ok = game.castWolfFrenzy(p);
+      if (ok && p.cooldowns.mirror <= 0) game.castWolfMirror(p);
+    }
     else if (e.code === 'KeyF') game.castWolfBlink(p, mouseWorld.x, mouseWorld.y);
     else if (e.code === 'KeyB') toggleWolfShop();
   }
@@ -575,8 +583,18 @@ function updateHUD() {
   spiritSheepCountEl.textContent = spiritSheep;
   wolfCountEl.textContent = wolves;
 
-  matchTimerEl.textContent = formatTime(game.timeLeft);
-  matchTimerEl.classList.toggle('urgent', game.timeLeft <= 30);
+  const timerLabelEl = document.querySelector('.timer-label');
+  if (game.prepTimeLeft > 0) {
+    if (timerLabelEl) timerLabelEl.textContent = '🌲 森林備戰（野狼出籠倒數）';
+    matchTimerEl.textContent = formatTime(game.prepTimeLeft);
+    matchTimerEl.classList.remove('urgent');
+    matchTimerEl.style.color = '#4ade80';
+  } else {
+    if (timerLabelEl) timerLabelEl.textContent = '剩餘存活時間';
+    matchTimerEl.textContent = formatTime(game.timeLeft);
+    matchTimerEl.classList.toggle('urgent', game.timeLeft <= 30);
+    matchTimerEl.style.color = '';
+  }
   goldDisplayEl.textContent = Math.floor(p.gold);
 
   // 單位面板

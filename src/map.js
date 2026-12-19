@@ -1,20 +1,22 @@
 import { MAP_COLS, MAP_ROWS, TERRAIN, TILE_SIZE } from './constants.js';
 
 /**
- * 經典《狼羊滿天下》地圖生成器
+ * 經典《狼羊滿天下》茂密森林基地版地圖生成器
  * 特色：
- * 1. 正中央監獄（四向入口 + 發光祭壇）
- * 2. 四角高地台階與斜坡（地形高低差卡位）
- * 3. 多處精準 1 格寬樹林縫隙（1×1 小羊可鑽過，2×2 野狼無法通過）
- * 4. 裝飾性溪流與木橋、道路網
+ * 1. 全圖鋪滿茂密可砍伐森林樹木，保護小羊初期逃跑與躲藏
+ * 2. 森林深處分佈 12 處「隱藏基地空地」，由 1 格寬林間小徑相連（小羊可穿梭，2×2 野狼無法直接鑽入）
+ * 3. 野狼可砍伐樹木或施放「裂木狂斬」大範圍清樹開路，強攻小羊森林基地
+ * 4. 正中央監獄（四向入口 + 發光祭壇）與四角高地基地
  */
 export class GameMap {
   constructor() {
     this.cols = MAP_COLS;
     this.rows = MAP_ROWS;
     this.tiles = new Uint8Array(this.cols * this.rows);
+    this.treeHp = new Uint16Array(this.cols * this.rows);
     this.buildingGrid = new Int32Array(this.cols * this.rows); // 存放建築 ID，0 表示無建築
-    this.decor = []; // 草叢、小花、石子、火把等靜態裝飾
+    this.dirtyTiles = []; // 樹木被砍倒後通知渲染器局部重繪
+    this.decor = [];
     this.prisonCenter = {
       x: (this.cols / 2) * TILE_SIZE,
       y: (this.rows / 2) * TILE_SIZE,
@@ -32,6 +34,10 @@ export class GameMap {
     return c >= 0 && r >= 0 && c < this.cols && r < this.rows;
   }
 
+  isBorderTile(c, r) {
+    return c <= 1 || r <= 1 || c >= this.cols - 2 || r >= this.rows - 2;
+  }
+
   getTile(c, r) {
     if (!this.inBounds(c, r)) return TERRAIN.TREE;
     return this.tiles[this.idx(c, r)];
@@ -39,7 +45,9 @@ export class GameMap {
 
   setTile(c, r, type) {
     if (!this.inBounds(c, r)) return;
-    this.tiles[this.idx(c, r)] = type;
+    const i = this.idx(c, r);
+    this.tiles[i] = type;
+    this.treeHp[i] = type === TERRAIN.TREE ? (this.isBorderTile(c, r) ? 65535 : 80) : 0;
   }
 
   fillRect(c1, r1, w, h, type) {
@@ -50,95 +58,156 @@ export class GameMap {
     }
   }
 
+  /**
+   * 挖掘 1 格寬林間小徑（小羊專屬逃生與連通通道）
+   */
+  carvePath(c1, r1, c2, r2, type = TERRAIN.GRASS) {
+    let c = c1;
+    let r = r1;
+    while (c !== c2) {
+      if (!this.isBorderTile(c, r) && this.getTile(c, r) === TERRAIN.TREE) {
+        this.setTile(c, r, type);
+      }
+      c += c < c2 ? 1 : -1;
+    }
+    while (r !== r2) {
+      if (!this.isBorderTile(c, r) && this.getTile(c, r) === TERRAIN.TREE) {
+        this.setTile(c, r, type);
+      }
+      r += r < r2 ? 1 : -1;
+    }
+    if (!this.isBorderTile(c2, r2) && this.getTile(c2, r2) === TERRAIN.TREE) {
+      this.setTile(c2, r2, type);
+    }
+  }
+
+  /**
+   * 判斷是否為「可砍伐」的森林樹木（外圍 2 格邊界樹不可砍）
+   */
+  isDestructibleTree(c, r) {
+    if (!this.inBounds(c, r) || this.isBorderTile(c, r)) return false;
+    return this.getTile(c, r) === TERRAIN.TREE;
+  }
+
+  /**
+   * 對指定格樹木造成傷害，若砍倒則轉為草地並回傳 true
+   */
+  damageTree(c, r, dmg) {
+    if (!this.isDestructibleTree(c, r)) return false;
+    const i = this.idx(c, r);
+    if (this.treeHp[i] <= dmg) {
+      this.clearTree(c, r);
+      return true;
+    }
+    this.treeHp[i] -= dmg;
+    return false;
+  }
+
+  /**
+   * 直接清空指定格樹木（給野狼清樹技能使用）
+   */
+  clearTree(c, r) {
+    if (!this.isDestructibleTree(c, r)) return false;
+    const i = this.idx(c, r);
+    this.tiles[i] = TERRAIN.GRASS;
+    this.treeHp[i] = 0;
+    this.dirtyTiles.push({ c, r });
+    return true;
+  }
+
   generate() {
-    this.tiles.fill(TERRAIN.GRASS);
+    // 1. 全圖先鋪滿茂密森林樹木！
+    for (let r = 0; r < this.rows; r++) {
+      for (let c = 0; c < this.cols; c++) {
+        this.setTile(c, r, TERRAIN.TREE);
+      }
+    }
+
     this.buildingGrid.fill(0);
+    this.dirtyTiles = [];
     this.decor = [];
 
     const C = this.cols;
     const R = this.rows;
     const mid = Math.floor(C / 2); // 30
 
-    // 1. 地圖外圍密林邊界（2 格厚）
-    for (let r = 0; r < R; r++) {
-      for (let c = 0; c < C; c++) {
-        if (c <= 1 || r <= 1 || c >= C - 2 || r >= R - 2) {
-          this.setTile(c, r, TERRAIN.TREE);
-        }
-      }
-    }
+    // 2. 十字主幹道（寬 2 格，野狼可沿主道快速巡防，但進入森林深處需砍樹或清樹）
+    this.fillRect(mid - 1, 6, 2, R - 12, TERRAIN.DIRT);
+    this.fillRect(6, mid - 1, C - 12, 2, TERRAIN.DIRT);
 
-    // 2. 十字主幹道（泥土路，引導視覺與初期動線）
-    this.fillRect(mid - 2, 4, 4, R - 8, TERRAIN.DIRT);
-    this.fillRect(4, mid - 2, C - 8, 4, TERRAIN.DIRT);
+    // 中環 1 格寬林間小羊環道（小羊可繞整張圖，野狼進不去！）
+    this.carvePath(15, 15, C - 16, 15, TERRAIN.GRASS);
+    this.carvePath(C - 16, 15, C - 16, R - 16, TERRAIN.GRASS);
+    this.carvePath(C - 16, R - 16, 15, R - 16, TERRAIN.GRASS);
+    this.carvePath(15, R - 16, 15, 15, TERRAIN.GRASS);
 
-    // 外環道路
-    this.fillRect(10, 10, C - 20, 2, TERRAIN.DIRT);
-    this.fillRect(10, R - 12, C - 20, 2, TERRAIN.DIRT);
-    this.fillRect(10, 10, 2, R - 20, TERRAIN.DIRT);
-    this.fillRect(C - 12, 10, 2, R - 20, TERRAIN.DIRT);
+    // 外環 1 格寬逃生小道
+    this.carvePath(4, 4, C - 5, 4, TERRAIN.GRASS);
+    this.carvePath(C - 5, 4, C - 5, R - 5, TERRAIN.GRASS);
+    this.carvePath(C - 5, R - 5, 4, R - 5, TERRAIN.GRASS);
+    this.carvePath(4, R - 5, 4, 4, TERRAIN.GRASS);
 
-    // 3. 四象限高地台階（地形高低差 + 雙入口斜坡 + 1 格逃生樹縫）
-    const quadrants = [
-      { sx: 4, sy: 4, dx: 1, dy: 1 },           // 左上
-      { sx: C - 15, sy: 4, dx: -1, dy: 1 },     // 右上
-      { sx: 4, sy: R - 15, dx: 1, dy: -1 },     // 左下
-      { sx: C - 15, sy: R - 15, dx: -1, dy: -1 }, // 右下
+    // 3. 四角高地大型基地（每座高地內有 7×7 空地可供小羊蓋黃金穀倉與冰霜防線）
+    const cornerBases = [
+      { sx: 5, sy: 5, gateC: 11, gateR: 8 },           // 左上
+      { sx: C - 12, sy: 5, gateC: C - 12, gateR: 8 },  // 右上
+      { sx: 5, sy: R - 12, gateC: 11, gateR: R - 9 },  // 左下
+      { sx: C - 12, sy: R - 12, gateC: C - 12, gateR: R - 9 }, // 右下
     ];
 
-    for (const q of quadrants) {
-      // 高地外圍懸崖
-      this.fillRect(q.sx, q.sy, 11, 11, TERRAIN.CLIFF);
-      // 高地內部草坪（可供小羊築巢蓋房）
-      this.fillRect(q.sx + 1, q.sy + 1, 9, 9, TERRAIN.HIGH_GRASS);
-
-      // 開設 2 格寬斜坡（面對地圖中心方向，狼也能上來但容易被卡點）
-      if (q.dx > 0) {
-        this.fillRect(q.sx + 10, q.sy + 4, 1, 2, TERRAIN.DIRT);
-      } else {
-        this.fillRect(q.sx, q.sy + 4, 1, 2, TERRAIN.DIRT);
-      }
-      if (q.dy > 0) {
-        this.fillRect(q.sx + 4, q.sy + 10, 2, 1, TERRAIN.DIRT);
-      } else {
-        this.fillRect(q.sx + 4, q.sy, 2, 1, TERRAIN.DIRT);
-      }
-
-      // 高地角落額外留 1 格密道（只有小羊鑽得過！）
-      const secretX = q.dx > 0 ? q.sx + 1 : q.sx + 9;
-      const secretY = q.dy > 0 ? q.sy + 10 : q.sy;
-      this.setTile(secretX, secretY, TERRAIN.GRASS);
+    for (const b of cornerBases) {
+      this.fillRect(b.sx, b.sy, 7, 7, TERRAIN.HIGH_GRASS);
+      // 連通至外環與中環的 1 格林間密道
+      this.carvePath(b.sx + 3, b.sy + 3, b.sx < mid ? 15 : C - 16, b.sy < mid ? 15 : R - 16, TERRAIN.GRASS);
+      this.carvePath(b.sx + 3, b.sy + 3, b.sx < mid ? 4 : C - 5, b.sy + 3, TERRAIN.GRASS);
     }
 
-    // 4. 經典 1 格樹林縫隙迷宮區（四象限中段，羊的天堂、狼的惡夢）
-    this.buildTreeGrove(16, 15, false);
-    this.buildTreeGrove(36, 15, true);
-    this.buildTreeGrove(16, 37, false);
-    this.buildTreeGrove(36, 37, true);
+    // 4. 森林深處 8 處中型「隱藏基地空地」（每塊 6×6，適合小羊建立森林秘密基地！）
+    const forestPockets = [
+      { c: 17, r: 6, w: 7, h: 6 },      // 北西林地
+      { c: C - 24, r: 6, w: 7, h: 6 },  // 北東林地
+      { c: 17, r: R - 12, w: 7, h: 6 }, // 南西林地
+      { c: C - 24, r: R - 12, w: 7, h: 6 }, // 南東林地
+      { c: 6, r: 18, w: 6, h: 7 },      // 西北林地
+      { c: C - 12, r: 18, w: 6, h: 7 }, // 東北林地
+      { c: 6, r: R - 25, w: 6, h: 7 },  // 西南林地
+      { c: C - 12, r: R - 25, w: 6, h: 7 }, // 東南林地
+    ];
 
-    // 5. 東西向與南北向溪流 + 木橋 + 1 格涉水樹陣
-    // 北側溪流
-    this.fillRect(21, 5, 18, 2, TERRAIN.WATER);
-    this.fillRect(mid - 1, 5, 2, 2, TERRAIN.BRIDGE);
-    this.fillRect(23, 5, 1, 2, TERRAIN.BRIDGE); // 1 格窄獨木橋（羊專用！）
-    this.fillRect(36, 5, 1, 2, TERRAIN.BRIDGE); // 1 格窄獨木橋（羊專用！）
-
-    // 南側溪流
-    this.fillRect(21, R - 7, 18, 2, TERRAIN.WATER);
-    this.fillRect(mid - 1, R - 7, 2, 2, TERRAIN.BRIDGE);
-    this.fillRect(23, R - 7, 1, 2, TERRAIN.BRIDGE);
-    this.fillRect(36, R - 7, 1, 2, TERRAIN.BRIDGE);
-
-    // 西側與東側樹牆（每隔幾格留 1 格寬樹縫）
-    for (let r = 18; r <= 41; r++) {
-      if (r === 21 || r === 29 || r === 30 || r === 38) continue; // 21, 38 為 1 格縫，29-30 為主道
-      this.setTile(6, r, TERRAIN.TREE);
-      this.setTile(C - 7, r, TERRAIN.TREE);
+    for (const p of forestPockets) {
+      this.fillRect(p.c, p.r, p.w, p.h, TERRAIN.GRASS);
+      // 每處秘密基地開 2 條 1 格小徑連通主幹道與環道（方便羊封口建基地）
+      const cx = p.c + Math.floor(p.w / 2);
+      const cy = p.r + Math.floor(p.h / 2);
+      this.carvePath(cx, cy, cx < mid ? 15 : C - 16, cy < mid ? 15 : R - 16, TERRAIN.GRASS);
+      if (Math.abs(cx - mid) < Math.abs(cy - mid)) {
+        this.carvePath(cx, cy, mid, cy, TERRAIN.GRASS);
+      } else {
+        this.carvePath(cx, cy, cx, mid, TERRAIN.GRASS);
+      }
     }
 
-    // 6. 中央監獄（Central Prison：tiles 25..34, 25..34）
+    // 5. 額外隨機點綴小型林中林隙（讓森林更有層次、小羊逃跑路線多變）
+    let seed = 2026;
+    const rand = () => {
+      seed = (seed * 16807) % 2147483647;
+      return (seed - 1) / 2147483646;
+    };
+    for (let i = 0; i < 16; i++) {
+      const rc = 6 + Math.floor(rand() * (C - 12));
+      const rr = 6 + Math.floor(rand() * (R - 12));
+      if (Math.hypot(rc - mid, rr - mid) < 11) continue;
+      this.fillRect(rc, rr, 3, 3, TERRAIN.GRASS);
+      // 往附近開一條 1 格通道
+      const dirC = rc < mid ? rc + 4 : rc - 4;
+      this.carvePath(rc + 1, rr + 1, Math.max(4, Math.min(C - 5, dirC)), rr + 1, TERRAIN.GRASS);
+    }
+
+    // 6. 中央監獄與外圍空曠廣場（讓野狼開局出籠與守屍有空間）
     const pStart = mid - 5; // 25
     const pSize = 10;       // 25..34
+    // 監獄外圍草地緩衝區
+    this.fillRect(pStart - 4, pStart - 4, pSize + 8, pSize + 8, TERRAIN.GRASS);
     // 外圍石板廣場
     this.fillRect(pStart - 2, pStart - 2, pSize + 4, pSize + 4, TERRAIN.STONE);
     // 監獄圍牆
@@ -146,7 +215,7 @@ export class GameMap {
     // 監獄內部救援地帶
     this.fillRect(pStart + 1, pStart + 1, pSize - 2, pSize - 2, TERRAIN.PRISON_ZONE);
 
-    // 四方向監獄大門（寬 2 格，羊衝進去碰靈魂即可救人）
+    // 四方向監獄大門（寬 2 格）
     this.fillRect(mid - 1, pStart, 2, 1, TERRAIN.STONE);
     this.fillRect(mid - 1, pStart + pSize - 1, 2, 1, TERRAIN.STONE);
     this.fillRect(pStart, mid - 1, 1, 2, TERRAIN.STONE);
@@ -160,19 +229,13 @@ export class GameMap {
       { type: 'torch', x: (pStart + pSize - 0.5) * TILE_SIZE, y: (pStart + pSize - 0.5) * TILE_SIZE },
     );
 
-    // 7. 裝飾細節（小花、草簇、鵝卵石）
-    let seed = 1337;
-    const rand = () => {
-      seed = (seed * 16807) % 2147483647;
-      return (seed - 1) / 2147483646;
-    };
-
+    // 7. 花草細節裝飾
     for (let r = 2; r < R - 2; r++) {
       for (let c = 2; c < C - 2; c++) {
         const t = this.getTile(c, r);
-        if ((t === TERRAIN.GRASS || t === TERRAIN.HIGH_GRASS) && rand() < 0.14) {
+        if ((t === TERRAIN.GRASS || t === TERRAIN.HIGH_GRASS) && rand() < 0.16) {
           this.decor.push({
-            type: rand() < 0.35 ? 'flower' : 'tuft',
+            type: rand() < 0.38 ? 'flower' : 'tuft',
             x: (c + 0.2 + rand() * 0.6) * TILE_SIZE,
             y: (r + 0.2 + rand() * 0.6) * TILE_SIZE,
             color: rand() < 0.5 ? '#f4d35e' : (rand() < 0.5 ? '#f78fb3' : '#ffffff'),
@@ -182,23 +245,23 @@ export class GameMap {
       }
     }
 
-    // 8. 設定羊群出生點（分佈於四象限外圍安全處）
+    // 8. 小羊出生點（直接位於各大森林基地空地內，開局安全且方便立刻建基地！）
     this.sheepSpawns = [
       { c: 8, r: 8 },
       { c: C - 9, r: 8 },
       { c: 8, r: R - 9 },
       { c: C - 9, r: R - 9 },
-      { c: 14, r: 8 },
-      { c: C - 15, r: 8 },
-      { c: 14, r: R - 9 },
-      { c: C - 15, r: R - 9 },
-      { c: 8, r: mid },
-      { c: C - 9, r: mid },
-      { c: mid, r: 10 },
-      { c: mid, r: R - 11 },
+      { c: 20, r: 9 },
+      { c: C - 21, r: 9 },
+      { c: 20, r: R - 9 },
+      { c: C - 21, r: R - 9 },
+      { c: 9, r: 21 },
+      { c: C - 9, r: 21 },
+      { c: 9, r: R - 22 },
+      { c: C - 9, r: R - 22 },
     ].map((p) => ({ x: (p.c + 0.5) * TILE_SIZE, y: (p.r + 0.5) * TILE_SIZE }));
 
-    // 9. 設定野狼出生點（中央監獄外圍廣場）
+    // 9. 野狼出生點（中央監獄外圍廣場）
     this.wolfSpawns = [
       { c: mid - 6, r: mid - 6 },
       { c: mid + 5, r: mid - 6 },
@@ -208,34 +271,6 @@ export class GameMap {
     ].map((p) => ({ x: (p.c + 0.5) * TILE_SIZE, y: (p.r + 0.5) * TILE_SIZE }));
   }
 
-  /**
-   * 建造帶有「精準 1 格縫隙」的樹林區
-   * 小羊可利用這些 1 格通道輕鬆甩開 2×2 的野狼
-   */
-  buildTreeGrove(startC, startR, mirrorX) {
-    const pattern = [
-      'TT.TTT.T',
-      'T......T',
-      'T.TT.T.T',
-      '..T....T',
-      'T.T.TT..',
-      'T......T',
-      'T.TTT.TT',
-    ];
-    for (let r = 0; r < pattern.length; r++) {
-      const rowStr = pattern[r];
-      for (let c = 0; c < rowStr.length; c++) {
-        const ch = rowStr[mirrorX ? rowStr.length - 1 - c : c];
-        if (ch === 'T') {
-          this.setTile(startC + c, startR + r, TERRAIN.TREE);
-        }
-      }
-    }
-  }
-
-  /**
-   * 判斷單一格子是否為地形障礙
-   */
   isSolidTerrain(c, r) {
     const t = this.getTile(c, r);
     return (
@@ -246,9 +281,6 @@ export class GameMap {
     );
   }
 
-  /**
-   * 判斷該格是否被地形或建築阻擋
-   */
   isBlocked(c, r, ignoreBuildings = false) {
     if (!this.inBounds(c, r)) return true;
     if (this.isSolidTerrain(c, r)) return true;
@@ -256,9 +288,6 @@ export class GameMap {
     return false;
   }
 
-  /**
-   * 檢查 2x2 格建築是否可建造於 (tileC, tileR)
-   */
   canBuildAt(tileC, tileR, size = 2, units = []) {
     for (let dr = 0; dr < size; dr++) {
       for (let dc = 0; dc < size; dc++) {
@@ -277,7 +306,6 @@ export class GameMap {
       }
     }
 
-    // 檢查是否與場上存活單位重疊（經典 Sheep Tag 允許貼身卡位，但不能直接壓在狼或羊身上）
     const bx1 = tileC * TILE_SIZE;
     const by1 = tileR * TILE_SIZE;
     const bx2 = (tileC + size) * TILE_SIZE;
@@ -285,7 +313,6 @@ export class GameMap {
 
     for (const u of units) {
       if (u.state !== 'alive') continue;
-      // 檢查圓與矩形交集（稍微寬容 2px 讓羊貼身卡位更有手感）
       const margin = u.isPlayer || u.faction === 'sheep' ? 4 : 1;
       const closestX = Math.max(bx1, Math.min(u.x, bx2));
       const closestY = Math.max(by1, Math.min(u.y, by2));
@@ -299,9 +326,6 @@ export class GameMap {
     return true;
   }
 
-  /**
-   * 在網格上註冊建築佔地
-   */
   placeBuilding(building) {
     for (let dr = 0; dr < building.size; dr++) {
       for (let dc = 0; dc < building.size; dc++) {
@@ -314,9 +338,6 @@ export class GameMap {
     }
   }
 
-  /**
-   * 從網格上移除建築佔地
-   */
   removeBuilding(building) {
     for (let dr = 0; dr < building.size; dr++) {
       for (let dc = 0; dc < building.size; dc++) {
@@ -329,20 +350,12 @@ export class GameMap {
     }
   }
 
-  /**
-   * 判斷某座標是否在中央監獄內部
-   */
   isInPrison(x, y) {
     const c = Math.floor(x / TILE_SIZE);
     const r = Math.floor(y / TILE_SIZE);
     return this.getTile(c, r) === TERRAIN.PRISON_ZONE;
   }
 
-  /**
-   * 取得圓形實體與網格碰撞後的安全位置（核心 1格 vs 2格 物理引擎）
-   * 小羊 radius ~ 11px -> 可輕鬆穿過 32px 的 1 格樹縫
-   * 野狼 radius ~ 21px -> 寬度 42px > 32px，會被 1 格樹縫卡住！
-   */
   resolveCircleCollision(x, y, radius, ignoreBuildings = false) {
     let nx = x;
     let ny = y;
@@ -352,7 +365,6 @@ export class GameMap {
     const minR = Math.floor((ny - radius - 2) / TILE_SIZE);
     const maxR = Math.floor((ny + radius + 2) / TILE_SIZE);
 
-    // 多次迭代推開，避免卡在直角縫隙抖動
     for (let iter = 0; iter < 2; iter++) {
       for (let r = minR; r <= maxR; r++) {
         for (let c = minC; c <= maxC; c++) {
@@ -375,7 +387,6 @@ export class GameMap {
               nx += (dx / dist) * overlap;
               ny += (dy / dist) * overlap;
             } else {
-              // 圓心就在方塊內，往最近邊界推出
               const left = nx - rx1;
               const right = rx2 - nx;
               const top = ny - ry1;

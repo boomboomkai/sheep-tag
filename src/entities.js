@@ -51,20 +51,20 @@ export class Unit {
       this.footprintSize = 1;
       this.maxHp = 80;
       this.hp = 80;
-      this.baseSpeed = 158;
-      this.visionRange = 360;
+      this.baseSpeed = 166;
+      this.visionRange = 390;
       this.color = SHEEP_COLORS[colorIndex % SHEEP_COLORS.length];
       this.scarfColor = ['#3498db', '#2ecc71', '#f1c40f', '#e67e22', '#9b59b6', '#1abc9c', '#e84393', '#00cec9'][
         colorIndex % 8
       ];
-      this.gold = 30;
+      this.gold = 65; // 提高初期金幣，方便小羊一開局就在森林空地建基地！
     } else {
       this.radius = 20.5;
       this.footprintSize = 2;
       this.maxHp = isIllusion ? 160 : 500;
       this.hp = this.maxHp;
-      this.baseSpeed = 176;
-      this.visionRange = 390;
+      this.baseSpeed = 168;
+      this.visionRange = 370;
       this.color = WOLF_COLORS[colorIndex % WOLF_COLORS.length];
       this.gold = 40;
       this.attackDamage = isIllusion ? 22 : 52;
@@ -94,6 +94,7 @@ export class Unit {
       blink: 0,
       invis: 0,
       windwalk: 0,
+      timber: 0, // 野狼專屬快速清樹技能「裂木狂斬」
       mirror: 0,
       howl: 0,
       frenzy: 0,
@@ -112,6 +113,7 @@ export class Unit {
     this.stats = {
       farmsBuilt: 0,
       farmsDestroyed: 0,
+      treesCleared: 0,
       rescues: 0,
       catches: 0,
       timesCaught: 0,
